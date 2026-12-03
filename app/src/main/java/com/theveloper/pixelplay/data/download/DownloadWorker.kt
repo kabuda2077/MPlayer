@@ -110,7 +110,8 @@ class DownloadWorker @AssistedInject constructor(
                         contentUri = contentUri,
                         progress = 0.99f,
                         sizeBytes = actualSize,
-                        updatedAt = System.currentTimeMillis()
+                        updatedAt = System.currentTimeMillis(),
+                        actualQuality = actualQuality
                     )
                     setProgress(workDataOf(KEY_PROGRESS to 99))
                 } else {
@@ -167,6 +168,7 @@ class DownloadWorker @AssistedInject constructor(
                             writeBodyToOutputStream(
                                 contentUri = contentUri,
                                 expectedBytes = expectedBytes,
+                                resolvedQuality = stream.quality,
                                 input = body.byteStream(),
                                 output = output
                             )
@@ -272,6 +274,7 @@ class DownloadWorker @AssistedInject constructor(
     private suspend fun writeBodyToOutputStream(
         contentUri: String,
         expectedBytes: Long?,
+        resolvedQuality: String?,
         input: java.io.InputStream,
         output: OutputStream
     ): Long {
@@ -306,8 +309,9 @@ class DownloadWorker @AssistedInject constructor(
                     downloadDao.updateProgress(
                         contentUri = contentUri,
                         progress = progress,
-                        sizeBytes = downloaded,
-                        updatedAt = now
+                        sizeBytes = expectedBytes?.takeIf { it > 0L } ?: downloaded,
+                        updatedAt = now,
+                        actualQuality = resolvedQuality
                     )
                     setProgress(workDataOf(KEY_PROGRESS to progressPercent))
                 }

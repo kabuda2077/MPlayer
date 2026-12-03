@@ -1,27 +1,37 @@
 package com.theveloper.pixelplay.presentation.screens
 
 import android.text.format.Formatter
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,7 +52,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,22 +71,31 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theveloper.pixelplay.R
 import com.theveloper.pixelplay.data.download.DownloadEntity
 import com.theveloper.pixelplay.data.download.DownloadStatus
+import com.theveloper.pixelplay.data.plugin.PluginQuality
 import com.theveloper.pixelplay.presentation.components.CollapsibleCommonTopBar
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.OptimizedAlbumArt
@@ -126,12 +144,15 @@ fun DownloadManagerScreen(
     var showOptionsSheet by remember { mutableStateOf(false) }
     var showCancelAllConfirm by remember { mutableStateOf(false) }
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
+    var pendingCancelEntity by remember { mutableStateOf<DownloadEntity?>(null) }
+    var pendingDeleteEntity by remember { mutableStateOf<DownloadEntity?>(null) }
 
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val lazyListState = rememberLazyListState()
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navigationBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val minTopBarHeight = 64.dp + statusBarHeight
     val maxTopBarHeight = 168.dp
 
@@ -186,56 +207,75 @@ fun DownloadManagerScreen(
             .fillMaxSize()
             .nestedScroll(nestedScrollConnection)
     ) {
-        LazyColumn(
-            state = lazyListState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = currentTopBarHeightDp + 8.dp,
-                bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 18.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (downloads.isEmpty()) {
-                item(key = "downloads_empty") {
-                    EmptyDownloadsCard(
-                        filtered = false,
-                        onShowAll = { selectedFilter = DownloadFilter.ALL },
-                        modifier = Modifier.padding(horizontal = 16.dp)
+        if (downloads.isEmpty()) {
+            EmptyDownloadsState(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = currentTopBarHeightDp,
+                        bottom = MiniPlayerHeight + navigationBarBottomPadding + 24.dp,
+                        start = 28.dp,
+                        end = 28.dp
                     )
-                }
-            } else {
+            )
+        } else {
+            LazyColumn(
+                state = lazyListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = currentTopBarHeightDp + 8.dp,
+                    bottom = MiniPlayerHeight + navigationBarBottomPadding + 18.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 item(key = "downloads_summary") {
-                    DownloadSummaryCard(
+                    DownloadSummaryRow(
                         count = stats.completedCount,
                         sizeLabel = sizeLabel,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
 
+                item(key = "downloads_summary_spacer") {
+                    Spacer(Modifier.height(12.dp))
+                }
+
                 item(key = "downloads_filter_tabs") {
-                    DownloadFilterTabRow(
+                    DownloadFilterSegmentedBar(
                         selectedFilter = selectedFilter,
                         filterCounts = filterCounts,
-                        onSelectFilter = { selectedFilter = it }
+                        onSelectFilter = { selectedFilter = it },
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
+                }
+
+                item(key = "downloads_filter_spacer") {
+                    Spacer(Modifier.height(12.dp))
                 }
 
                 if (visibleDownloads.isEmpty()) {
                     item(key = "downloads_filtered_empty") {
-                        EmptyDownloadsCard(
-                            filtered = true,
+                        FilteredEmptyDownloadsState(
                             onShowAll = { selectedFilter = DownloadFilter.ALL },
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 56.dp)
                         )
                     }
                 } else {
-                    items(visibleDownloads, key = { it.contentUriString }) { entity ->
+                    itemsIndexed(
+                        items = visibleDownloads,
+                        key = { _, item -> item.contentUriString }
+                    ) { index, entity ->
                         DownloadItemCard(
                             entity = entity,
-                            onCancel = { viewModel.cancel(entity) },
+                            shape = groupedDownloadCardShape(index, visibleDownloads.size),
+                            onCancel = { pendingCancelEntity = entity },
                             onRetry = { viewModel.retry(entity) },
-                            onDelete = { viewModel.delete(entity) },
-                            modifier = Modifier.padding(horizontal = 16.dp)
+                            onDelete = { pendingDeleteEntity = entity },
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .padding(top = if (index == 0) 0.dp else 2.dp)
                         )
                     }
                 }
@@ -360,44 +400,271 @@ fun DownloadManagerScreen(
             }
         )
     }
+
+    pendingCancelEntity?.let { entity ->
+        AlertDialog(
+            onDismissRequest = { pendingCancelEntity = null },
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = stringResource(R.string.download_cancel_item_title),
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(stringResource(R.string.download_cancel_item_body, entity.title))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingCancelEntity = null
+                        viewModel.cancel(entity)
+                    }
+                ) {
+                    Text(stringResource(R.string.download_cancel_item_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCancelEntity = null }) {
+                    Text(stringResource(R.string.download_keep_downloading))
+                }
+            }
+        )
+    }
+
+    pendingDeleteEntity?.let { entity ->
+        val isCompletedFile = entity.status == DownloadStatus.COMPLETED
+        AlertDialog(
+            onDismissRequest = { pendingDeleteEntity = null },
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = stringResource(
+                        if (isCompletedFile) R.string.download_delete_item_title
+                        else R.string.download_remove_record_title
+                    ),
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isCompletedFile) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        if (isCompletedFile) R.string.download_delete_item_body
+                        else R.string.download_remove_record_body,
+                        entity.title
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteEntity = null
+                        viewModel.delete(entity)
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteEntity = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun DownloadFilterTabRow(
+private fun DownloadSummaryRow(
+    count: Int,
+    sizeLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val (sizeNumber, sizeUnit) = remember(sizeLabel) { splitFormattedSize(sizeLabel) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        DownloadStatSplitTile(
+            label = stringResource(R.string.download_stat_songs_label),
+            value = count.toString(),
+            unit = stringResource(R.string.download_stat_songs_unit),
+            shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        )
+        DownloadStatSplitTile(
+            label = stringResource(R.string.download_stat_storage_label),
+            value = sizeNumber,
+            unit = sizeUnit,
+            shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        )
+    }
+}
+
+@Composable
+private fun DownloadStatSplitTile(
+    label: String,
+    value: String,
+    unit: String,
+    shape: Shape,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 24.sp,
+                        lineHeight = 28.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.alignByBaseline()
+                )
+                if (unit.isNotBlank()) {
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp
+                        ),
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.alignByBaseline()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadFilterSegmentedBar(
     selectedFilter: DownloadFilter,
     filterCounts: Map<DownloadFilter, Int>,
-    onSelectFilter: (DownloadFilter) -> Unit
+    onSelectFilter: (DownloadFilter) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val filters = DownloadFilter.entries
     val selectedIndex = filters.indexOf(selectedFilter).coerceAtLeast(0)
+    val haptic = LocalHapticFeedback.current
 
-    PrimaryScrollableTabRow(
-        selectedTabIndex = selectedIndex,
-        edgePadding = 12.dp,
-        divider = {},
-        indicator = {},
-        containerColor = Color.Transparent
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
-        filters.forEachIndexed { index, filter ->
-            val count = filterCounts[filter] ?: 0
-            val label = "${stringResource(filter.label)} $count"
-            TabAnimation(
-                index = index,
-                selectedIndex = selectedIndex,
-                onClick = { onSelectFilter(filter) },
-                selectedColor = MaterialTheme.colorScheme.primary,
-                onSelectedColor = MaterialTheme.colorScheme.onPrimary,
-                unselectedColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                onUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                title = label
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
-                )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        ) {
+            val segmentWidth = maxWidth / filters.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = segmentWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "download_filter_indicator"
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                filters.forEachIndexed { index, filter ->
+                    val selected = index == selectedIndex
+                    val count = filterCounts[filter] ?: 0
+                    val baseLabel = stringResource(filter.label)
+                    val label = if (count > 0) "$baseLabel $count" else baseLabel
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = 150),
+                        label = "download_filter_text_color"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!selected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectFilter(filter)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.5.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -546,132 +813,107 @@ private fun DownloadSheetActionRow(
 }
 
 @Composable
-private fun DownloadSummaryCard(
-    count: Int,
-    sizeLabel: String,
+private fun EmptyDownloadsState(
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            DownloadStatTile(
-                label = stringResource(R.string.download_stat_songs_label),
-                value = stringResource(R.string.download_stat_songs_value, count),
-                modifier = Modifier.weight(1f)
-            )
-            DownloadStatTile(
-                label = stringResource(R.string.download_stat_storage_label),
-                value = sizeLabel,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun DownloadStatTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
+    Box(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleLarge,
-                fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.size(68.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.download_empty_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.download_empty_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun EmptyDownloadsCard(
-    filtered: Boolean,
+private fun FilteredEmptyDownloadsState(
     onShowAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = if (filtered) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.size(48.dp)
         ) {
-            if (!filtered) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+        }
+        Text(
+            text = stringResource(R.string.download_filter_empty_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = stringResource(R.string.download_filter_empty_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(2.dp))
+        FilledTonalButton(
+            onClick = onShowAll,
+            shape = CircleShape,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        ) {
             Text(
-                text = stringResource(if (filtered) R.string.download_filter_empty_title else R.string.download_empty_title),
-                style = MaterialTheme.typography.titleMedium,
+                text = stringResource(R.string.download_show_all),
                 fontFamily = GoogleSansRounded,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
+                fontWeight = FontWeight.SemiBold
             )
-            Text(
-                text = stringResource(if (filtered) R.string.download_filter_empty_subtitle else R.string.download_empty_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            if (filtered) {
-                Spacer(Modifier.height(2.dp))
-                FilledTonalButton(
-                    onClick = onShowAll,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.download_show_all),
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
         }
     }
 }
@@ -679,6 +921,7 @@ private fun EmptyDownloadsCard(
 @Composable
 private fun DownloadItemCard(
     entity: DownloadEntity,
+    shape: Shape,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
@@ -688,24 +931,50 @@ private fun DownloadItemCard(
     val isActive = DownloadStatus.isActive(entity.status)
     val isFailedOrCanceled = entity.status == DownloadStatus.FAILED || entity.status == DownloadStatus.CANCELED
     val sizeText = if (entity.sizeBytes > 0L) Formatter.formatShortFileSize(context, entity.sizeBytes) else ""
-    val qualityBadge = entity.actualQuality?.takeIf { it.isNotBlank() }
+    val rawQuality = entity.actualQuality?.takeIf { it.isNotBlank() }
         ?: entity.requestedQuality.takeIf { it != "preferred" && it.isNotBlank() }
-    val subtitleLine = listOfNotNull(
+    val qualityBadge = rawQuality?.let { PluginQuality.displayFor(it) }
+    val baseMetaText = listOfNotNull(
         entity.artist.takeIf { it.isNotBlank() },
         sizeText.takeIf { it.isNotBlank() }
     ).joinToString(" · ")
+    val activeProgressText = when (entity.status) {
+        DownloadStatus.QUEUED -> stringResource(R.string.download_status_queued)
+        DownloadStatus.DOWNLOADING -> "${(entity.progress.coerceIn(0f, 1f) * 100).toInt()}%"
+        else -> null
+    }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val subtitleAnnotated = buildAnnotatedString {
+        if (baseMetaText.isNotBlank()) {
+            append(baseMetaText)
+        }
+        if (activeProgressText != null) {
+            if (baseMetaText.isNotBlank()) {
+                append(" · ")
+            }
+            withStyle(
+                SpanStyle(
+                    color = primaryColor,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum"
+                )
+            ) {
+                append(activeProgressText)
+            }
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = shape,
         color = if (isActive) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            MaterialTheme.colorScheme.surfaceContainer
         }
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -745,15 +1014,19 @@ private fun DownloadItemCard(
                         } else if (!qualityBadge.isNullOrBlank()) {
                             DownloadInlineBadge(
                                 text = qualityBadge,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                containerColor = if (isActive) {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
                                 contentColor = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
-                    if (subtitleLine.isNotBlank()) {
+                    if (subtitleAnnotated.isNotEmpty()) {
                         Text(
-                            text = subtitleLine,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = subtitleAnnotated,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -772,7 +1045,7 @@ private fun DownloadItemCard(
                                 onClick = onCancel,
                                 modifier = Modifier.size(36.dp),
                                 colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    containerColor = MaterialTheme.colorScheme.surface,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             ) {
@@ -838,37 +1111,25 @@ private fun DownloadItemCard(
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape)
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round
                 )
             } else if (entity.status == DownloadStatus.DOWNLOADING) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = downloadStatusLabel(entity.status),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "${(entity.progress.coerceIn(0f, 1f) * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { entity.progress.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(CircleShape)
-                    )
-                }
+                LinearProgressIndicator(
+                    progress = { entity.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {}
+                )
             }
 
             if (!entity.errorMessage.isNullOrBlank()) {
@@ -898,7 +1159,7 @@ private fun DownloadInlineBadge(
     contentColor: Color
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(7.dp),
         color = containerColor,
         contentColor = contentColor
     ) {
@@ -921,4 +1182,21 @@ private fun downloadStatusLabel(status: Int): String = when (status) {
     DownloadStatus.FAILED -> stringResource(R.string.download_status_failed)
     DownloadStatus.CANCELED -> stringResource(R.string.download_status_canceled)
     else -> stringResource(R.string.download_status_unknown)
+}
+
+private fun groupedDownloadCardShape(index: Int, total: Int): RoundedCornerShape = when {
+    total <= 1 -> RoundedCornerShape(24.dp)
+    index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+    index == total - 1 -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+    else -> RoundedCornerShape(8.dp)
+}
+
+private fun splitFormattedSize(formatted: String): Pair<String, String> {
+    val trimmed = formatted.trim()
+    val match = Regex("""^([0-9.,]+)\s*(.*)$""").matchEntire(trimmed)
+    return if (match != null) {
+        match.groupValues[1] to match.groupValues[2].trim()
+    } else {
+        trimmed to ""
+    }
 }

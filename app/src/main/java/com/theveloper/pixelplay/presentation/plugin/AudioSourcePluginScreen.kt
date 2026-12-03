@@ -205,23 +205,16 @@ fun AudioSourcePluginScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            if (uiState.plugins.isEmpty()) {
-                item(key = "plugin_empty_hero") {
-                    PluginEmptyHeroCard(
-                        busy = uiState.busy,
-                        onImportUrl = { showUrlDialog = true },
-                        onImportFile = { importer.launch("*/*") }
-                    )
-                }
-            } else {
-                item(key = "plugin_import_header") {
-                    PluginImportHeaderCard(
-                        busy = uiState.busy,
-                        onImportUrl = { showUrlDialog = true },
-                        onImportFile = { importer.launch("*/*") }
-                    )
-                }
+            item(key = "plugin_import_header") {
+                PluginImportHeaderCard(
+                    isEmpty = uiState.plugins.isEmpty(),
+                    busy = uiState.busy,
+                    onImportUrl = { showUrlDialog = true },
+                    onImportFile = { importer.launch("*/*") }
+                )
+            }
 
+            if (uiState.plugins.isNotEmpty()) {
                 item(key = "plugin_playback_quality_section") {
                     AnimatedVisibility(
                         visible = activePlugin != null,
@@ -378,6 +371,7 @@ fun AudioSourcePluginScreen(
 
 @Composable
 private fun PluginImportHeaderCard(
+    isEmpty: Boolean,
     busy: Boolean,
     onImportUrl: () -> Unit,
     onImportFile: () -> Unit
@@ -411,13 +405,13 @@ private fun PluginImportHeaderCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "导入与扩展音源",
+                        text = if (isEmpty) "暂未安装音源" else "导入与扩展音源",
                         style = MaterialTheme.typography.titleMedium,
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "为在线歌曲提供播放与搜索解析来源",
+                        text = if (isEmpty) "导入音源脚本后即可在线搜索与播放" else "为在线歌曲提供播放与搜索解析来源",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -454,85 +448,6 @@ private fun PluginImportHeaderCard(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-                ) {
-                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("本地文件", fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PluginEmptyHeroCard(
-    busy: Boolean,
-    onImportUrl: () -> Unit,
-    onImportFile: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.Extension,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "导入你的第一个音源",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "导入音源脚本后，在线搜歌与推荐歌单即可自动解析播放。每次可启用一个音源。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Button(
-                    onClick = onImportUrl,
-                    enabled = !busy,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                ) {
-                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("链接导入", fontWeight = FontWeight.SemiBold)
-                }
-                FilledTonalButton(
-                    onClick = onImportFile,
-                    enabled = !busy,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(46.dp)
                 ) {
                     Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))

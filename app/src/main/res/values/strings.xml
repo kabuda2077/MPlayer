@@ -87,6 +87,7 @@
     <string name="download_stat_songs_label">Downloaded</string>
     <string name="download_stat_storage_label">Storage used</string>
     <string name="download_stat_songs_value">%1$d songs</string>
+    <string name="download_stat_songs_unit">songs</string>
     <string name="download_empty_title">No offline songs yet</string>
     <string name="download_empty_subtitle">Download songs from the player or playlists to listen offline.</string>
     <string name="download_retry">Retry</string>
@@ -98,6 +99,14 @@
     <string name="download_cancel_all_body">Queued and active tasks will stop, and incomplete files will be deleted. You can retry them from the beginning later.</string>
     <string name="download_delete_all_title">Delete all downloaded files?</string>
     <string name="download_delete_all_body">This deletes songs downloaded by MPlayer from Music/MPlayer and removes their download records.</string>
+    <string name="download_cancel_item_title">Cancel download?</string>
+    <string name="download_cancel_item_body">Stop downloading \"%1$s\"? You can retry later.</string>
+    <string name="download_cancel_item_confirm">Cancel download</string>
+    <string name="download_keep_downloading">Keep downloading</string>
+    <string name="download_delete_item_title">Delete offline song?</string>
+    <string name="download_delete_item_body">Delete \"%1$s\" from local storage and remove its record?</string>
+    <string name="download_remove_record_title">Remove download record?</string>
+    <string name="download_remove_record_body">Remove \"%1$s\" from the download list?</string>
     <string name="download_status_queued">Queued</string>
     <string name="download_status_downloading">Downloading</string>
     <string name="download_status_completed">Downloaded</string>

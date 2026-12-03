@@ -108,6 +108,7 @@ interface DownloadDao {
         UPDATE downloads
         SET progress = :progress,
             size_bytes = :sizeBytes,
+            actual_quality = COALESCE(:actualQuality, actual_quality),
             updated_at = :updatedAt
         WHERE content_uri_string = :contentUri
           AND status = :downloadingStatus
@@ -117,6 +118,7 @@ interface DownloadDao {
         progress: Float,
         sizeBytes: Long,
         updatedAt: Long,
+        actualQuality: String? = null,
         downloadingStatus: Int = DownloadStatus.DOWNLOADING
     )
 
