@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import coil.request.CachePolicy
 import coil.size.Size
+import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.presentation.components.albumArtMemoryCacheKey
 import com.theveloper.pixelplay.presentation.components.safeAlbumArtTargetSize
@@ -45,7 +46,7 @@ fun PrefetchAlbumNeighbors(
                 val indices = (page - radius..page + radius)
                     .filter { it in queue.indices && it != page }
                 indices.forEach { idx ->
-                    queue[idx].albumArtUriString?.let { uri ->
+                    OnlineSongMapper.upgradeArtworkUrlForHero(queue[idx].albumArtUriString)?.let { uri ->
                         val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(uri)) coil.request.CachePolicy.DISABLED else coil.request.CachePolicy.ENABLED
                         val memoryCacheKey = albumArtMemoryCacheKey(uri, requestTargetSize)
                         val req = coil.request.ImageRequest.Builder(context)

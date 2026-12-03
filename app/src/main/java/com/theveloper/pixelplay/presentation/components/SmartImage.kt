@@ -38,9 +38,11 @@ import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.theveloper.pixelplay.R
 
-val SmartImageCompactListTargetSize = Size(96, 96)
-val SmartImageListTargetSize = Size(128, 128)
-private val DefaultSmartImageSize = Size(300, 300)
+val SmartImageCompactListTargetSize = Size(160, 160)
+val SmartImageListTargetSize = Size(224, 224)
+val SmartImageGridTargetSize = Size(512, 512)
+val SmartImageHeroTargetSize = Size(800, 800)
+private val DefaultSmartImageSize = SmartImageGridTargetSize
 
 @Composable
 fun SmartImage(

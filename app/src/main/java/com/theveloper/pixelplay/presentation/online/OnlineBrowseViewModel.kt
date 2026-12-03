@@ -6,12 +6,14 @@ import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import coil.request.ImageRequest
 import com.theveloper.pixelplay.data.model.OnlineBrowsePlatform
+import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.data.model.RecommendationPage
 import com.theveloper.pixelplay.data.model.RecommendationSectionKind
 import com.theveloper.pixelplay.data.model.RecommendationSongItem
 import com.theveloper.pixelplay.data.model.RemoteChartReference
 import com.theveloper.pixelplay.data.model.RemotePlaylistReference
 import com.theveloper.pixelplay.data.recommendation.OnlineRecommendationRepository
+import com.theveloper.pixelplay.presentation.components.SmartImageGridTargetSize
 import com.theveloper.pixelplay.presentation.viewmodel.PlayerViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -187,7 +189,10 @@ class OnlineBrowseViewModel @Inject constructor(
                     section.items.filterIsInstance<RemoteChartReference>().mapNotNull { it.previewArtworkUris.firstOrNull() ?: it.artworkUri }
                 }
             }
-        }.filter { it.isNotBlank() }.distinct().filter { preloadedArtworkUrls.add(it) }.take(10)
+        }.mapNotNull { OnlineSongMapper.normalizeArtworkUrl(it) }
+            .distinct()
+            .filter { preloadedArtworkUrls.add(it) }
+            .take(10)
 
         if (preloadedArtworkUrls.size > 100) {
             preloadedArtworkUrls.clear()
@@ -197,7 +202,7 @@ class OnlineBrowseViewModel @Inject constructor(
             val req = ImageRequest.Builder(appContext)
                 .data(url)
                 .allowHardware(false)
-                .size(300, 300)
+                .size(SmartImageGridTargetSize)
                 .build()
             loader.enqueue(req)
         }

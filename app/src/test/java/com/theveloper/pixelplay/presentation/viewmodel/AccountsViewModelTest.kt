@@ -115,7 +115,14 @@ class AccountsViewModelTest {
                     errorMessage = "network timeout"
                 )
             )
-            val qqUi = viewModel.uiState.value.connectedAccounts.first { it.service == ExternalServiceAccount.QQ_MUSIC }
+            val settled = withTimeout(3_000) {
+                viewModel.uiState.first { ui ->
+                    ui.connectedAccounts.any {
+                        it.service == ExternalServiceAccount.QQ_MUSIC && !it.isSyncing
+                    }
+                }
+            }
+            val qqUi = settled.connectedAccounts.first { it.service == ExternalServiceAccount.QQ_MUSIC }
             assertThat(qqUi.isSyncing).isFalse()
             assertThat(qqUi.accountLabel).isEqualTo("QQ User")
         } finally {

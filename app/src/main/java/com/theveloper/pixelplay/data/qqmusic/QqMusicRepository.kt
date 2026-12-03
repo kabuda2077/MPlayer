@@ -588,7 +588,7 @@ class QqMusicRepository @Inject constructor(
             albumMid = albumMid,
             duration = duration,
             albumArtUrl = if (albumMid.isNotBlank()) {
-                "https://y.qq.com/music/photo_new/T002R300x300M000$albumMid.jpg"
+                "https://y.qq.com/music/photo_new/T002R500x500M000$albumMid.jpg"
             } else null,
             mimeType = "audio/mpeg",
             bitrate = null,

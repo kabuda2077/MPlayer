@@ -80,7 +80,9 @@ import com.theveloper.pixelplay.data.model.OnlineBrowsePlatform
 import com.theveloper.pixelplay.data.model.RemotePlaylistReference
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.ShimmerBox
+import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.presentation.components.SmartImage
+import com.theveloper.pixelplay.presentation.components.SmartImageGridTargetSize
 import com.theveloper.pixelplay.presentation.components.SmartImageListTargetSize
 import com.theveloper.pixelplay.presentation.navigation.Screen
 import com.theveloper.pixelplay.presentation.navigation.navigateSafely
@@ -540,12 +542,15 @@ private fun CategoryPlaylistCard(
                     .clip(cardShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
-                if (!playlist.artworkUri.isNullOrBlank()) {
+                val resolvedArtwork = remember(playlist.artworkUri) {
+                    OnlineSongMapper.normalizeArtworkUrl(playlist.artworkUri)
+                }
+                if (!resolvedArtwork.isNullOrBlank()) {
                     SmartImage(
-                        model = playlist.artworkUri,
+                        model = resolvedArtwork,
                         contentDescription = playlist.title,
                         contentScale = ContentScale.Crop,
-                        targetSize = SmartImageListTargetSize,
+                        targetSize = SmartImageGridTargetSize,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

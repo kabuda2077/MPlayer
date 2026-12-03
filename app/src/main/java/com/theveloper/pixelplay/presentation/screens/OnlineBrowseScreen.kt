@@ -100,7 +100,10 @@ import com.theveloper.pixelplay.presentation.components.LibraryHeaderHorizontalP
 import com.theveloper.pixelplay.presentation.components.LibraryHeaderScaffold
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.ShimmerBox
+import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.presentation.components.SmartImage
+import com.theveloper.pixelplay.presentation.components.SmartImageGridTargetSize
+import com.theveloper.pixelplay.presentation.components.SmartImageHeroTargetSize
 import com.theveloper.pixelplay.presentation.components.resolveMainScreenBottomGradientHeight
 import com.theveloper.pixelplay.presentation.navigation.Screen
 import com.theveloper.pixelplay.presentation.navigation.navigateSafely
@@ -871,10 +874,14 @@ private fun DailyHeroCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (!artworkUri.isNullOrBlank()) {
+            val heroArtwork = remember(artworkUri) {
+                OnlineSongMapper.upgradeArtworkUrlForHero(artworkUri)
+            }
+            if (!heroArtwork.isNullOrBlank()) {
                 SmartImage(
-                    model = artworkUri,
+                    model = heroArtwork,
                     contentDescription = null,
+                    targetSize = SmartImageHeroTargetSize,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -1068,11 +1075,15 @@ private fun RecommendationTileCard(
                     .fillMaxWidth()
                     .aspectRatio(3f / 2f)
             ) {
-                if (!artworkUri.isNullOrBlank()) {
+                val cardArtwork = remember(artworkUri) {
+                    OnlineSongMapper.normalizeArtworkUrl(artworkUri)
+                }
+                if (!cardArtwork.isNullOrBlank()) {
                     SmartImage(
-                        model = artworkUri,
+                        model = cardArtwork,
                         contentDescription = title,
                         contentScale = ContentScale.Crop,
+                        targetSize = SmartImageGridTargetSize,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -1183,11 +1194,14 @@ private fun RecommendationChartCard(
                     .size(90.dp)
                     .clip(RoundedCornerShape(14.dp))
             ) {
-                val coverUrl = chart.previewArtworkUris.firstOrNull() ?: chart.artworkUri
+                val coverUrl = remember(chart.previewArtworkUris, chart.artworkUri) {
+                    OnlineSongMapper.normalizeArtworkUrl(chart.previewArtworkUris.firstOrNull() ?: chart.artworkUri)
+                }
                 if (!coverUrl.isNullOrBlank()) {
                     SmartImage(
                         model = coverUrl,
                         contentDescription = chart.title,
+                        targetSize = SmartImageGridTargetSize,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )

@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.theveloper.pixelplay.R
 import com.theveloper.pixelplay.data.model.OnlineBrowsePlatform
+import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.data.model.TransientOnlineSong
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
@@ -89,6 +90,7 @@ import com.theveloper.pixelplay.presentation.components.OnlineSongActionsSheet
 import com.theveloper.pixelplay.presentation.components.PlaylistBottomSheet
 import com.theveloper.pixelplay.presentation.components.ShimmerBox
 import com.theveloper.pixelplay.presentation.components.SmartImage
+import com.theveloper.pixelplay.presentation.components.SmartImageHeroTargetSize
 import com.theveloper.pixelplay.presentation.components.subcomps.EnhancedSongListItem
 import com.theveloper.pixelplay.presentation.online.OnlineCollectionViewModel
 import com.theveloper.pixelplay.presentation.viewmodel.PlayerViewModel
@@ -298,10 +300,18 @@ fun OnlineCollectionScreen(
                                 Box(
                                     modifier = Modifier.matchParentSize()
                                 ) {
-                                    if (!state.coverUrl.isNullOrBlank()) {
+                                    val heroCoverUrl = remember(state.coverUrl) {
+                                        OnlineSongMapper.upgradeArtworkUrlForHero(state.coverUrl)
+                                    }
+                                    val fallbackCoverUrl = remember(state.coverUrl) {
+                                        OnlineSongMapper.normalizeArtworkUrl(state.coverUrl)
+                                    }
+                                    if (!heroCoverUrl.isNullOrBlank()) {
                                         SmartImage(
-                                            model = state.coverUrl,
+                                            model = heroCoverUrl,
+                                            placeholderModel = fallbackCoverUrl?.takeIf { it != heroCoverUrl },
                                             contentDescription = null,
+                                            targetSize = SmartImageHeroTargetSize,
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .alpha(if (isDarkTheme) 0.82f else 0.95f),

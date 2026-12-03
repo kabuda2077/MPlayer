@@ -263,7 +263,7 @@ class QqMusicApiService @Inject constructor(
                         .ifBlank { albumObject?.optString("pmid").orEmpty() }
 
                     val albumArtUrl = albumMid.takeIf { it.isNotBlank() }
-                        ?.let { "https://y.qq.com/music/photo_new/T002R300x300M000$it.jpg" }
+                        ?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" }
 
                     val durationSeconds = song.optLong("interval", 0L)
                     val durationMs = durationSeconds * 1000L
@@ -356,7 +356,7 @@ class QqMusicApiService @Inject constructor(
                         .ifBlank { song.optString("albummid") }
 
                     val albumArtUrl = albumMid.takeIf { it.isNotBlank() }
-                        ?.let { "https://y.qq.com/music/photo_new/T002R300x300M000$it.jpg" }
+                        ?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" }
 
                     val durationSeconds = song.optLong("interval", 0L)
                     val durationMs = durationSeconds * 1000L
@@ -418,7 +418,7 @@ class QqMusicApiService @Inject constructor(
                             album = song.optString("albumname").ifBlank { song.optString("album") },
                             albumArtUrl = albumMid
                                 .takeIf { it.isNotBlank() }
-                                ?.let { "https://y.qq.com/music/photo_new/T002R300x300M000$it.jpg" },
+                                ?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" },
                             durationMs = song.optLong("interval", 0L) * 1000L
                         )
                     )

@@ -17,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import coil.size.Size
+import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.data.preferences.CarouselStyle
 import com.theveloper.pixelplay.presentation.components.scoped.PrefetchAlbumNeighbors
@@ -210,12 +211,15 @@ fun AlbumCarouselSection(
                             onClick = { onAlbumClick(song) }
                         )
                 ) { // Enforce 1:1 aspect ratio for the item itself
+                    val heroArtUri = remember(song.albumArtUriString) {
+                        OnlineSongMapper.upgradeArtworkUrlForHero(song.albumArtUriString)
+                    }
                     OptimizedAlbumArt(
-                        uri = song.albumArtUriString,
+                        uri = heroArtUri,
                         title = song.title,
                         modifier = Modifier.fillMaxSize(),
                         targetSize = targetSize,
-                        placeholderModel = null
+                        placeholderModel = song.albumArtUriString?.takeIf { it != heroArtUri }
                     )
                 }
             }

@@ -45,10 +45,10 @@ class NeteaseRecommendationProvider @Inject constructor(
         runCatching {
             val loggedIn = repository.isLoggedIn
             val defaultCharts = listOf(
-                RemoteChartReference(platform, "3778678", "热歌榜", artworkUri = "https://p1.music.126.net/GHc14N81fV-a-h-j7-A84g==/109951165584557997.jpg?param=300y300"),
-                RemoteChartReference(platform, "19723756", "飙升榜", artworkUri = "https://p1.music.126.net/v7_V1E4Q69P-v4-E1-a-aQ==/109951165584561081.jpg?param=300y300"),
-                RemoteChartReference(platform, "3779629", "新歌榜", artworkUri = "https://p1.music.126.net/C_A5gYQ81d-x-o-w1-r-ag==/109951165584564252.jpg?param=300y300"),
-                RemoteChartReference(platform, "2884035", "原创榜", artworkUri = "https://p1.music.126.net/y_1a-7b3-c-d-e-f-g-h-iQ==/109951165584567423.jpg?param=300y300")
+                RemoteChartReference(platform, "3778678", "热歌榜", artworkUri = "https://p1.music.126.net/GHc14N81fV-a-h-j7-A84g==/109951165584557997.jpg?param=500y500"),
+                RemoteChartReference(platform, "19723756", "飙升榜", artworkUri = "https://p1.music.126.net/v7_V1E4Q69P-v4-E1-a-aQ==/109951165584561081.jpg?param=500y500"),
+                RemoteChartReference(platform, "3779629", "新歌榜", artworkUri = "https://p1.music.126.net/C_A5gYQ81d-x-o-w1-r-ag==/109951165584564252.jpg?param=500y500"),
+                RemoteChartReference(platform, "2884035", "原创榜", artworkUri = "https://p1.music.126.net/y_1a-7b3-c-d-e-f-g-h-iQ==/109951165584567423.jpg?param=500y500")
             )
             fun chartSection(charts: List<RemoteChartReference>) = RecommendationSection(
                 id = "charts",
@@ -252,10 +252,10 @@ class QqMusicRecommendationProvider @Inject constructor(
                     fetchedAt = System.currentTimeMillis()
                 )
                 val chartEntries = listOf(
-                    RemoteChartReference(platform, "26", "热歌榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R300x300M000001Z9S0r1m9884.jpg"),
-                    RemoteChartReference(platform, "62", "飙升榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R300x300M000001Z9S0r1m9884.jpg"),
-                    RemoteChartReference(platform, "27", "新歌榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R300x300M000001Z9S0r1m9884.jpg"),
-                    RemoteChartReference(platform, "4", "流行指数榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R300x300M000001Z9S0r1m9884.jpg")
+                    RemoteChartReference(platform, "26", "热歌榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R500x500M000001Z9S0r1m9884.jpg"),
+                    RemoteChartReference(platform, "62", "飙升榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R500x500M000001Z9S0r1m9884.jpg"),
+                    RemoteChartReference(platform, "27", "新歌榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R500x500M000001Z9S0r1m9884.jpg"),
+                    RemoteChartReference(platform, "4", "流行指数榜", artworkUri = "https://y.gtimg.cn/music/photo_new/T002R500x500M000001Z9S0r1m9884.jpg")
                 )
                 fun chartSection(charts: List<RemoteChartReference>) = RecommendationSection(
                     id = "charts",
@@ -804,7 +804,7 @@ internal object RecommendationJson {
             title = title,
             artist = artist,
             album = albumName,
-            artworkUrl = albumMid?.let { "https://y.qq.com/music/photo_new/T002R300x300M000$it.jpg" },
+            artworkUrl = albumMid?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" },
             durationMs = duration,
             artistNames = artists
         )
