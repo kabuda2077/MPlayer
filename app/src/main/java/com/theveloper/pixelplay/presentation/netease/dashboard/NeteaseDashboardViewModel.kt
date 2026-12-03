@@ -6,6 +6,7 @@ import com.theveloper.pixelplay.data.database.NeteasePlaylistEntity
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.data.netease.NeteaseRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -81,8 +82,11 @@ class NeteaseDashboardViewModel @Inject constructor(
         }
     }
 
+    private var playlistSongsJob: Job? = null
+
     fun loadPlaylistSongs(playlistId: Long) {
-        viewModelScope.launch {
+        playlistSongsJob?.cancel()
+        playlistSongsJob = viewModelScope.launch {
             repository.getPlaylistSongs(playlistId).collect { songs ->
                 _selectedPlaylistSongs.value = songs
             }
@@ -99,9 +103,10 @@ class NeteaseDashboardViewModel @Inject constructor(
         _syncMessage.value = null
     }
 
-    fun logout() {
+    fun logout(onComplete: () -> Unit = {}) {
         viewModelScope.launch {
             repository.logout()
+            onComplete()
         }
     }
 }

@@ -1,10 +1,11 @@
 package com.theveloper.pixelplay.data.ai
 
-import com.theveloper.pixelplay.data.repository.MusicRepository
-import com.theveloper.pixelplay.data.worker.AiWorkerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import timber.log.Timber
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,11 +16,12 @@ data class GeminiModel(
 
 @Singleton
 class GeminiModelService @Inject constructor(
-    private val orchestrator: AiOrchestrator,
-    private val digestGenerator: UserProfileDigestGenerator,
-    private val musicRepository: MusicRepository,
-    private val workerManager: AiWorkerManager
+    baseOkHttpClient: OkHttpClient
 ) {
+    private val httpClient: OkHttpClient = baseOkHttpClient.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
 
     companion object {
         // Markers for models that cannot perform text chat generation. These are the
@@ -48,18 +50,19 @@ class GeminiModelService @Inject constructor(
     private suspend fun makeModelsListRequest(apiKey: String): List<GeminiModel> {
         return withContext(Dispatchers.IO) {
             try {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey"
-                val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                val request = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models")
+                    .header("x-goog-api-key", apiKey)
+                    .get()
+                    .build()
 
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 10000
-                connection.readTimeout = 10000
-
-                val responseCode = connection.responseCode
-                val apiModels = if (responseCode == 200) {
-                    val response = connection.inputStream.bufferedReader().use { it.readText() }
-                    parseModelsResponse(response)
-                } else emptyList()
+                val apiModels = httpClient.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        parseModelsResponse(response.body.string())
+                    } else {
+                        emptyList()
+                    }
+                }
 
                 val defaults = getDefaultModels()
                 (apiModels + defaults).distinctBy { it.name }.sortedWith(
@@ -103,32 +106,6 @@ class GeminiModelService @Inject constructor(
 
     fun estimateTokens(text: String): Int {
         return (text.length / 4).coerceAtLeast(1)
-    }
-
-    suspend fun performAiTask(
-        prompt: String,
-        type: AiSystemPromptType,
-        runInBackground: Boolean = false,
-        temperature: Float = 0.7f
-    ): String? {
-        if (runInBackground) {
-            workerManager.enqueueAiTask(prompt, type, temperature)
-            return null
-        } else {
-            val allSongs = musicRepository.getAllSongsOnce()
-            val context = if (type == AiSystemPromptType.PLAYLIST || 
-                            type == AiSystemPromptType.TAGGING || 
-                            type == AiSystemPromptType.PERSONA) {
-                digestGenerator.generateDigest(allSongs)
-            } else ""
-
-            return orchestrator.generateContent(
-                prompt = prompt,
-                type = type,
-                temperature = temperature,
-                context = context
-            )
-        }
     }
 
     private fun isNonChatModel(modelName: String): Boolean {

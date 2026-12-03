@@ -95,7 +95,9 @@ class SyncManager @Inject constructor(
     init {
         observeStorageChanges()
         observeAppForeground()
-        schedulePeriodicMaintenance()
+        sharingScope.launch(Dispatchers.IO) {
+            schedulePeriodicMaintenance()
+        }
     }
 
     /**

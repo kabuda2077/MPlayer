@@ -61,22 +61,10 @@ class NeteaseRepository @Inject constructor(
     }
 
     private val prefs: SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                "netease_prefs",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (e: Exception) {
-            Timber.e(e, "NeteaseRepository: Failed to create EncryptedSharedPreferences, falling back to plain")
-            context.getSharedPreferences("netease_prefs_plain", Context.MODE_PRIVATE)
-        }
+        com.theveloper.pixelplay.data.stream.EncryptedPrefsFactory.create(context, "netease_prefs")
     }
+
+    private val syncMutex = Mutex()
 
     private val _isLoggedInFlow = MutableStateFlow(false)
     val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
@@ -223,20 +211,22 @@ class NeteaseRepository @Inject constructor(
     }
 
     suspend fun logout() = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-        api.logout()
-        clearLoginState()
-        clearWebViewSessionQuietly()
+        syncMutex.withLock {
+            api.logout()
+            clearLoginState()
+            clearWebViewSessionQuietly()
 
-        // Delete all Netease playlists from the database
-        val neteasePlaylistsToDelete = dao.getAllPlaylistsList()
-        neteasePlaylistsToDelete.forEach { playlist ->
-            dao.deleteSongsByPlaylist(playlist.id)
-            dao.deletePlaylist(playlist.id)
-            deleteAppPlaylistForNeteasePlaylist(playlist.id)
+            // Delete all Netease playlists from the database
+            val neteasePlaylistsToDelete = dao.getAllPlaylistsList()
+            neteasePlaylistsToDelete.forEach { playlist ->
+                dao.deleteSongsByPlaylist(playlist.id)
+                dao.deletePlaylist(playlist.id)
+                deleteAppPlaylistForNeteasePlaylist(playlist.id)
+            }
+
+            cloudLibraryProjector.removeUnretainedNeteaseSongs()
+            _isLoggedInFlow.value = false
         }
-
-        cloudLibraryProjector.removeUnretainedNeteaseSongs()
-        _isLoggedInFlow.value = false
     }
 
     private fun clearWebViewSessionQuietly() {
@@ -263,7 +253,11 @@ class NeteaseRepository @Inject constructor(
 
     // ─── Content ───────────────────────────────────────────────────────
 
-    suspend fun syncUserPlaylists(): Result<List<NeteasePlaylistEntity>> {
+    suspend fun syncUserPlaylists(): Result<List<NeteasePlaylistEntity>> = syncMutex.withLock {
+        syncUserPlaylistsUnlocked()
+    }
+
+    private suspend fun syncUserPlaylistsUnlocked(): Result<List<NeteasePlaylistEntity>> {
         Timber.d("syncUserPlaylists called, isLoggedIn=${isLoggedIn}, userId=$userId")
         if (!isLoggedIn) {
             Timber.w("syncUserPlaylists: Not logged in, aborting")
@@ -287,9 +281,13 @@ class NeteaseRepository @Inject constructor(
                     Timber.d("syncUserPlaylists: page=$page offset=$offset response length=${raw.length}")
                     val root = JSONObject(raw)
 
-                    if (root.optInt("code", -1) != 200) {
-                        Timber.e("syncUserPlaylists: API error code=${root.optInt("code")}")
-                        return@withContext Result.failure(Exception("API error: code ${root.optInt("code")}"))
+                    val apiCode = root.optInt("code", -1)
+                    if (apiCode != 200) {
+                        Timber.e("syncUserPlaylists: API error code=$apiCode")
+                        if (apiCode == 301 || apiCode == 401) {
+                            return@withContext Result.failure(IllegalStateException("网易云登录态已过期，请重新登录 (code=$apiCode)"))
+                        }
+                        return@withContext Result.failure(Exception("API error: code $apiCode"))
                     }
 
                     val playlistArray = root.optJSONArray("playlist") ?: break
@@ -350,11 +348,18 @@ class NeteaseRepository @Inject constructor(
         }
     }
 
-    suspend fun syncPlaylistSongs(playlistId: Long): Result<Int> {
-        return syncPlaylistSongs(playlistId, syncUnifiedLibrary = true)
+    suspend fun syncPlaylistSongs(playlistId: Long): Result<Int> = syncMutex.withLock {
+        syncPlaylistSongsUnlocked(playlistId, syncUnifiedLibrary = true)
     }
 
     suspend fun syncPlaylistSongs(
+        playlistId: Long,
+        syncUnifiedLibrary: Boolean
+    ): Result<Int> = syncMutex.withLock {
+        syncPlaylistSongsUnlocked(playlistId, syncUnifiedLibrary)
+    }
+
+    private suspend fun syncPlaylistSongsUnlocked(
         playlistId: Long,
         syncUnifiedLibrary: Boolean
     ): Result<Int> {
@@ -363,8 +368,12 @@ class NeteaseRepository @Inject constructor(
                 val raw = api.getPlaylistDetail(playlistId)
                 val root = JSONObject(raw)
 
-                if (root.optInt("code", -1) != 200) {
-                    return@withContext Result.failure(Exception("API error"))
+                val apiCode = root.optInt("code", -1)
+                if (apiCode != 200) {
+                    if (apiCode == 301 || apiCode == 401) {
+                        return@withContext Result.failure(IllegalStateException("网易云登录态已过期，请重新登录 (code=$apiCode)"))
+                    }
+                    return@withContext Result.failure(Exception("API error (code=$apiCode)"))
                 }
 
                 val playlist = root.optJSONObject("playlist")
@@ -437,8 +446,7 @@ class NeteaseRepository @Inject constructor(
                     )
                 }
 
-                dao.deleteSongsByPlaylist(playlistId)
-                dao.insertSongs(entities)
+                dao.replacePlaylistSongs(playlistId, entities)
                 
                 // Create or update the corresponding app playlist
                 updateAppPlaylistForNeteasePlaylist(playlistId, playlistName, entities)
@@ -456,9 +464,9 @@ class NeteaseRepository @Inject constructor(
         }
     }
 
-    suspend fun syncAllPlaylistsAndSongs(): Result<BulkSyncResult> {
-        return withContext(Dispatchers.IO) {
-            val playlistResult = syncUserPlaylists().getOrElse { return@withContext Result.failure(it) }
+    suspend fun syncAllPlaylistsAndSongs(): Result<BulkSyncResult> = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val playlistResult = syncUserPlaylistsUnlocked().getOrElse { return@withContext Result.failure(it) }
             if (playlistResult.isEmpty()) {
                 syncUnifiedLibrarySongsFromNetease()
                 return@withContext Result.success(
@@ -474,7 +482,7 @@ class NeteaseRepository @Inject constructor(
             var failedPlaylistCount = 0
 
             playlistResult.forEach { playlist ->
-                val songSyncResult = syncPlaylistSongs(
+                val songSyncResult = syncPlaylistSongsUnlocked(
                     playlistId = playlist.id,
                     syncUnifiedLibrary = false
                 )

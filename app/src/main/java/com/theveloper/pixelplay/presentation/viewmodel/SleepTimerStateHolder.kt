@@ -303,6 +303,6 @@ class SleepTimerStateHolder @Inject constructor(
     }
 
     private companion object {
-        const val SLEEP_TIMER_ACTION = "com.theveloper.pixelplay.action.SLEEP_TIMER_EXPIRED"
+        const val SLEEP_TIMER_ACTION = com.theveloper.pixelplay.data.service.MusicService.ACTION_SLEEP_TIMER_EXPIRED
     }
 }

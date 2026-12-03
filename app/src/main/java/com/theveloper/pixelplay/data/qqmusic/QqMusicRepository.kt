@@ -65,22 +65,10 @@ class QqMusicRepository @Inject constructor(
     )
 
     private val prefs: SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                "qqmusic_prefs",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (e: Exception) {
-            Timber.e(e, "QqMusicRepository: Failed to create EncryptedSharedPreferences, falling back to plain")
-            context.getSharedPreferences("qqmusic_prefs_plain", Context.MODE_PRIVATE)
-        }
+        com.theveloper.pixelplay.data.stream.EncryptedPrefsFactory.create(context, "qqmusic_prefs")
     }
+
+    private val syncMutex = Mutex()
 
     private val _isLoggedInFlow = MutableStateFlow(false)
     val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
@@ -214,20 +202,22 @@ class QqMusicRepository @Inject constructor(
 
 
     suspend fun logout() = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-        api.logout()
-        prefs.edit().clear().apply()
-        clearWebViewSessionQuietly()
+        syncMutex.withLock {
+            api.logout()
+            prefs.edit().clear().apply()
+            clearWebViewSessionQuietly()
 
-        // Delete all QQ Music playlists from the database
-        val playlistsToDelete = dao.getAllPlaylistsList()
-        playlistsToDelete.forEach { playlist ->
-            dao.deleteSongsByPlaylist(playlist.id)
-            dao.deletePlaylist(playlist.id)
-            deleteAppPlaylistForQqMusicPlaylist(playlist.id)
+            // Delete all QQ Music playlists from the database
+            val playlistsToDelete = dao.getAllPlaylistsList()
+            playlistsToDelete.forEach { playlist ->
+                dao.deleteSongsByPlaylist(playlist.id)
+                dao.deletePlaylist(playlist.id)
+                deleteAppPlaylistForQqMusicPlaylist(playlist.id)
+            }
+
+            cloudLibraryProjector.removeUnretainedQqMusicSongs()
+            _isLoggedInFlow.value = false
         }
-
-        cloudLibraryProjector.removeUnretainedQqMusicSongs()
-        _isLoggedInFlow.value = false
     }
 
     private fun clearWebViewSessionQuietly() {
@@ -257,7 +247,12 @@ class QqMusicRepository @Inject constructor(
         ALL         // 全部
     }
 
-    suspend fun syncUserPlaylists(syncType: PlaylistSyncType = PlaylistSyncType.ALL): Result<List<QqMusicPlaylistEntity>> {
+    suspend fun syncUserPlaylists(syncType: PlaylistSyncType = PlaylistSyncType.ALL): Result<List<QqMusicPlaylistEntity>> =
+        syncMutex.withLock {
+            syncUserPlaylistsUnlocked(syncType)
+        }
+
+    private suspend fun syncUserPlaylistsUnlocked(syncType: PlaylistSyncType = PlaylistSyncType.ALL): Result<List<QqMusicPlaylistEntity>> {
         Timber.d("syncUserPlaylists called, isLoggedIn=$isLoggedIn")
         if (!isLoggedIn) {
             Timber.w("syncUserPlaylists: Not logged in, aborting")
@@ -282,6 +277,9 @@ class QqMusicRepository @Inject constructor(
                         if (code != 0) {
                             Timber.w("getUserCreatedPlaylists API error: code=$code page=$createdPage")
                             if (createdPage == 0) {
+                                if (isQqSessionExpiredCode(code)) {
+                                    throw IllegalStateException("QQ 音乐登录态已过期，请重新登录 (code=$code)")
+                                }
                                 throw IllegalStateException("QQ Music created playlists API error (code=$code)")
                             }
                             break
@@ -342,6 +340,9 @@ class QqMusicRepository @Inject constructor(
                         val root = JSONObject(raw)
                         val code = root.optInt("code", -1)
                         if (code != 0) {
+                            if (isQqSessionExpiredCode(code)) {
+                                throw IllegalStateException("QQ 音乐登录态已过期，请重新登录 (code=$code)")
+                            }
                             throw Exception("QQ Music API Error: code=$code. Check your login.")
                         }
 
@@ -429,6 +430,13 @@ class QqMusicRepository @Inject constructor(
     suspend fun syncPlaylistSongs(
         playlistId: Long,
         syncUnifiedLibrary: Boolean = true
+    ): Result<Int> = syncMutex.withLock {
+        syncPlaylistSongsUnlocked(playlistId, syncUnifiedLibrary)
+    }
+
+    private suspend fun syncPlaylistSongsUnlocked(
+        playlistId: Long,
+        syncUnifiedLibrary: Boolean = true
     ): Result<Int> {
         return withContext(Dispatchers.IO) {
             runCatching {
@@ -447,6 +455,9 @@ class QqMusicRepository @Inject constructor(
 
                     val code = root.optInt("code", -1)
                     if (code != 0) {
+                        if (isQqSessionExpiredCode(code)) {
+                            throw IllegalStateException("QQ 音乐登录态已过期，请重新登录 (code=$code)")
+                        }
                         throw Exception("API error code=$code")
                     }
 
@@ -492,8 +503,7 @@ class QqMusicRepository @Inject constructor(
                     )
                 }
 
-                dao.deleteSongsByPlaylist(playlistId)
-                dao.insertSongs(entities)
+                dao.replacePlaylistSongs(playlistId, entities)
 
                 val playlistName = entities.firstOrNull()?.let { "QQ Music Playlist" } ?: "Playlist $playlistId"
                 val name = dao.getAllPlaylistsList().find { it.id == playlistId }?.name ?: playlistName
@@ -509,37 +519,42 @@ class QqMusicRepository @Inject constructor(
         }
     }
 
-    suspend fun syncAllPlaylistsAndSongs(syncType: PlaylistSyncType = PlaylistSyncType.ALL): Result<BulkSyncResult> {
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val playlistResult = syncUserPlaylists(syncType).getOrThrow()
-                if (playlistResult.isEmpty()) {
-                    return@runCatching BulkSyncResult(0, 0, 0)
-                }
+    suspend fun syncAllPlaylistsAndSongs(syncType: PlaylistSyncType = PlaylistSyncType.ALL): Result<BulkSyncResult> =
+        syncMutex.withLock {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val playlistResult = syncUserPlaylistsUnlocked(syncType).getOrThrow()
+                    if (playlistResult.isEmpty()) {
+                        return@runCatching BulkSyncResult(0, 0, 0)
+                    }
 
-                var syncedSongCount = 0
-                var failedPlaylistCount = 0
+                    var syncedSongCount = 0
+                    var failedPlaylistCount = 0
 
-                playlistResult.forEach { playlist ->
-                    val songSyncResult = syncPlaylistSongs(playlist.id, syncUnifiedLibrary = false)
-                    songSyncResult.fold(
-                        onSuccess = { count -> syncedSongCount += count },
-                        onFailure = {
-                            failedPlaylistCount += 1
-                            Timber.w(it, "Failed syncing QQ playlist ${playlist.id}")
-                        }
+                    playlistResult.forEach { playlist ->
+                        val songSyncResult = syncPlaylistSongsUnlocked(playlist.id, syncUnifiedLibrary = false)
+                        songSyncResult.fold(
+                            onSuccess = { count -> syncedSongCount += count },
+                            onFailure = {
+                                failedPlaylistCount += 1
+                                Timber.w(it, "Failed syncing QQ playlist ${playlist.id}")
+                            }
+                        )
+                    }
+
+                    syncUnifiedLibrarySongsFromQqMusic()
+
+                    BulkSyncResult(
+                        playlistCount = playlistResult.size,
+                        syncedSongCount = syncedSongCount,
+                        failedPlaylistCount = failedPlaylistCount
                     )
                 }
-
-                syncUnifiedLibrarySongsFromQqMusic()
-
-                BulkSyncResult(
-                    playlistCount = playlistResult.size,
-                    syncedSongCount = syncedSongCount,
-                    failedPlaylistCount = failedPlaylistCount
-                )
             }
         }
+
+    private fun isQqSessionExpiredCode(code: Int): Boolean {
+        return code == 1000 || code == 401 || code == -10001 || code == 104003
     }
 
     private fun parseTrackToEntity(track: JSONObject, playlistId: Long): QqMusicSongEntity {

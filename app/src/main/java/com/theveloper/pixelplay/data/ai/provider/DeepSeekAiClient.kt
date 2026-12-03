@@ -14,7 +14,10 @@ import java.util.concurrent.TimeUnit
  * DeepSeek AI provider implementation
  * Uses OpenAI-compatible API
  */
-class DeepSeekAiClient(private val apiKey: String) : AiClient {
+class DeepSeekAiClient(
+    private val apiKey: String,
+    baseOkHttpClient: OkHttpClient = OkHttpClient()
+) : AiClient {
     
     companion object {
         private const val DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
@@ -43,7 +46,7 @@ class DeepSeekAiClient(private val apiKey: String) : AiClient {
     @Serializable
     data class ModelsResponse(val data: List<ModelItem>)
     
-    private val client = OkHttpClient.Builder()
+    private val client = baseOkHttpClient.newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

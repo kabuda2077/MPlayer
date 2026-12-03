@@ -180,45 +180,11 @@ fun AppNavigation(
                     }
                 }
             }
-            composable(
-                Screen.OnlineLibrary.route,
-                enterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = enterTransition()
-                    )
-                },
-                exitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = exitTransition()
-                    )
-                },
-                popEnterTransition = {
-                    mainRootEnterTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popEnterTransition()
-                    )
-                },
-                popExitTransition = {
-                    mainRootExitTransition(
-                        fromRoute = initialState.destination.route,
-                        toRoute = targetState.destination.route,
-                        fallback = popExitTransition()
-                    )
-                },
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    OnlineBrowseScreen(
-                        navController = navController,
-                        paddingValues = paddingValues,
-                        playerViewModel = playerViewModel
-                    )
-                }
-            }
+            mplayerNavigationGraph(
+                playerViewModel = playerViewModel,
+                navController = navController,
+                paddingValues = paddingValues
+            )
             composable(
                 Screen.LocalLibrary.route,
                 enterTransition = {
@@ -259,33 +225,6 @@ fun AppNavigation(
                 }
             }
             composable(
-                route = Screen.OnlineCategoryPlaylists.route,
-                arguments = listOf(
-                    navArgument("platform") { type = NavType.StringType },
-                    navArgument("categoryKey") { type = NavType.StringType },
-                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("subtitle") { type = NavType.StringType; defaultValue = "" }
-                )
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    OnlineCategoryPlaylistsScreen(navController = navController, playerViewModel = playerViewModel)
-                }
-            }
-            composable(
-                route = Screen.OnlineCollection.route,
-                arguments = listOf(
-                    navArgument("kind") { type = NavType.StringType },
-                    navArgument("platform") { type = NavType.StringType },
-                    navArgument("id") { type = NavType.StringType },
-                    navArgument("title") { type = NavType.StringType; defaultValue = "" },
-                    navArgument("coverUrl") { type = NavType.StringType; nullable = true; defaultValue = null }
-                )
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    OnlineCollectionScreen(navController = navController, playerViewModel = playerViewModel)
-                }
-            }
-            composable(
                 Screen.Settings.route,
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
@@ -295,40 +234,6 @@ fun AppNavigation(
                         onNavigationIconClick = {
                             navController.popBackStack()
                         }
-                    )
-                }
-            }
-            composable(
-                Screen.Accounts.route,
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    AccountsScreen(
-                        onBackClick = { navController.popBackStack() },
-                        onOpenNeteaseDashboard = {
-                            navController.navigateSafely(Screen.NeteaseDashboard.route)
-                        },
-                        onOpenQqMusicDashboard = {
-                            navController.navigateSafely(Screen.QqMusicDashboard.route)
-                        }
-                    )
-                }
-            }
-            composable(
-                Screen.AudioSourcePlugins.route,
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    AudioSourcePluginScreen(
-                        onBack = { navController.popBackStack() },
-                        onMessage = playerViewModel::sendToast
-                    )
-                }
-            }
-            composable(
-                Screen.Downloads.route,
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    DownloadManagerScreen(
-                        onBackClick = { navController.popBackStack() }
                     )
                 }
             }
@@ -518,24 +423,6 @@ fun AppNavigation(
                     )
                 }
             }
-            composable(
-                Screen.NeteaseDashboard.route,
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    com.theveloper.pixelplay.presentation.netease.dashboard.NeteaseDashboardScreen(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
-            composable(
-                Screen.QqMusicDashboard.route,
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
-                    com.theveloper.pixelplay.presentation.qqmusic.dashboard.QqMusicDashboardScreen(
-                        onBack = { navController.popBackStack() }
-                    )
-                }
-            }
         }
     }
 }
@@ -573,7 +460,7 @@ private fun mainRootDirection(
     return if (toIndex > fromIndex) MainRootDirection.FORWARD else MainRootDirection.BACKWARD
 }
 
-private fun mainRootEnterTransition(
+internal fun mainRootEnterTransition(
     fromRoute: String?,
     toRoute: String?,
     fallback: EnterTransition
@@ -593,7 +480,7 @@ private fun mainRootEnterTransition(
     null -> fallback
 }
 
-private fun mainRootExitTransition(
+internal fun mainRootExitTransition(
     fromRoute: String?,
     toRoute: String?,
     fallback: ExitTransition

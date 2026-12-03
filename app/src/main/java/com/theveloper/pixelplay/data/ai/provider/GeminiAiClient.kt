@@ -19,7 +19,10 @@ import java.util.concurrent.TimeUnit
  * SDK. This keeps generation in lockstep with whatever models the API actually serves,
  * so any model the user selects works as long as their key supports it.
  */
-class GeminiAiClient(private val apiKey: String) : AiClient {
+class GeminiAiClient(
+    private val apiKey: String,
+    baseOkHttpClient: OkHttpClient = OkHttpClient()
+) : AiClient {
 
     companion object {
         private const val DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
@@ -33,7 +36,7 @@ class GeminiAiClient(private val apiKey: String) : AiClient {
         )
     }
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = baseOkHttpClient.newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

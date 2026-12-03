@@ -3,13 +3,6 @@ package com.theveloper.pixelplay.di
 import javax.inject.Qualifier
 
 /**
- * Qualifier for Deezer Retrofit instance.
- */
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
-annotation class DeezerRetrofit
-
-/**
  * Qualifier for Gson instance configured for backup serialization.
  */
 @Qualifier

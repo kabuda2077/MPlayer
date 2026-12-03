@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -16,6 +17,9 @@ interface QqMusicDao {
 
     @Query("SELECT * FROM qqmusic_songs ORDER BY date_added DESC")
     suspend fun getAllQqMusicSongsList(): List<QqMusicSongEntity>
+
+    @Query("SELECT COUNT(*) FROM qqmusic_songs")
+    suspend fun getQqMusicCount(): Int
 
     @Query("SELECT * FROM qqmusic_songs WHERE playlist_id = :playlistId ORDER BY date_added DESC")
     fun getSongsByPlaylist(playlistId: Long): Flow<List<QqMusicSongEntity>>
@@ -37,6 +41,14 @@ interface QqMusicDao {
 
     @Query("DELETE FROM qqmusic_songs WHERE playlist_id = :playlistId")
     suspend fun deleteSongsByPlaylist(playlistId: Long)
+
+    @Transaction
+    suspend fun replacePlaylistSongs(playlistId: Long, songs: List<QqMusicSongEntity>) {
+        deleteSongsByPlaylist(playlistId)
+        if (songs.isNotEmpty()) {
+            insertSongs(songs)
+        }
+    }
 
     // ─── Playlists ─────────────────────────────────────────────────────
 

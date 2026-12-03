@@ -601,26 +601,15 @@ private fun isPermissionGateSatisfied(
             uiState.mediaPermissionGranted || hasMediaPermissionNow(context)
         }
         SetupPage.NotificationsPermission -> {
-            uiState.notificationsPermissionGranted ||
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
+            // POST_NOTIFICATIONS is optional on Android 13+; never block setup completion if declined.
+            true
         }
         else -> true
     }
 }
 
 private fun allRequiredPermissionsGrantedNow(context: Context): Boolean {
-    val mediaGranted = hasMediaPermissionNow(context)
-    val notificationsGranted =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-    return mediaGranted && notificationsGranted
+    return hasMediaPermissionNow(context)
 }
 
 private fun hasMediaPermissionNow(context: Context): Boolean {

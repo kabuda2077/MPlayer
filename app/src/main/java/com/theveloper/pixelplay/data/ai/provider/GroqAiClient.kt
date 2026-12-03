@@ -10,7 +10,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
-class GroqAiClient(private val apiKey: String) : AiClient {
+class GroqAiClient(
+    private val apiKey: String,
+    baseOkHttpClient: OkHttpClient = OkHttpClient()
+) : AiClient {
     
     companion object {
         private const val DEFAULT_MODEL = "llama-3.1-8b-instant"
@@ -39,7 +42,7 @@ class GroqAiClient(private val apiKey: String) : AiClient {
     @Serializable
     private data class ModelsResponse(val data: List<ModelItem>)
     
-    private val client = OkHttpClient.Builder()
+    private val client = baseOkHttpClient.newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

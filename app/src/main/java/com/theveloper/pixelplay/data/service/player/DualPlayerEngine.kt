@@ -216,7 +216,8 @@ class DualPlayerEngine @Inject constructor(
     private val playbackWorkBudget: PlaybackWorkBudget,
     private val okHttpClient: OkHttpClient
 ) {
-    private companion object {
+    companion object {
+        const val DUCK_VOLUME_MULTIPLIER = 0.2f
         private const val AUDIO_OFFLOAD_STALL_FALLBACK_MS = 4_000L
         // Grace window after a crossfade/transition during which the STATE_BUFFERING
         // "HAL offload reset" heuristic is suppressed. Right after the player swap the new
@@ -340,10 +341,39 @@ class DualPlayerEngine @Inject constructor(
      */
     var incomingTrackReplayGainVolume: Float? = null
 
+    private var isDucked = false
+    private var preDuckMasterVolume: Float? = null
+    private var preDuckAuxiliaryVolume: Float? = null
+
+    val isAudioFocusDucked: Boolean
+        get() = isDucked
+
+    fun updatePreDuckMasterVolume(volume: Float) {
+        if (isDucked) {
+            preDuckMasterVolume = volume.coerceIn(0f, 1f)
+        }
+    }
+
+    private fun restoreVolumeFromDuck() {
+        if (!isDucked) return
+        isDucked = false
+        val restoreMaster = preDuckMasterVolume
+        val restoreAux = preDuckAuxiliaryVolume
+        preDuckMasterVolume = null
+        preDuckAuxiliaryVolume = null
+        if (!transitionRunning && restoreMaster != null) {
+            playerA.volume = restoreMaster.coerceIn(0f, 1f)
+        }
+        if (transitionRunning && restoreAux != null) {
+            playerB?.volume = restoreAux.coerceIn(0f, 1f)
+        }
+    }
+
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS. Pausing.")
+                restoreVolumeFromDuck()
                 isFocusLossPause = false
                 playerA.playWhenReady = false
                 playerB?.playWhenReady = false
@@ -362,8 +392,21 @@ class DualPlayerEngine @Inject constructor(
                 playerA.playWhenReady = false
                 auxiliaryPlayer?.playWhenReady = false
             }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                Timber.tag("TransitionDebug").d("AudioFocus LOSS_TRANSIENT_CAN_DUCK. Ducking volume.")
+                if (!isDucked) {
+                    isDucked = true
+                    preDuckMasterVolume = playerA.volume.coerceIn(0f, 1f)
+                    playerA.volume = (playerA.volume * DUCK_VOLUME_MULTIPLIER).coerceIn(0f, 1f)
+                    playerB?.let { aux ->
+                        preDuckAuxiliaryVolume = aux.volume.coerceIn(0f, 1f)
+                        aux.volume = (aux.volume * DUCK_VOLUME_MULTIPLIER).coerceIn(0f, 1f)
+                    }
+                }
+            }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                Timber.tag("TransitionDebug").d("AudioFocus GAIN. Resuming if paused by loss.")
+                Timber.tag("TransitionDebug").d("AudioFocus GAIN. Restoring duck / resuming if paused by loss.")
+                restoreVolumeFromDuck()
                 if (isFocusLossPause) {
                     isFocusLossPause = false
                     playerA.playWhenReady = true
@@ -1317,7 +1360,8 @@ class DualPlayerEngine @Inject constructor(
             return
         }
 
-        val outgoingStartVolume = playerA.volume.coerceIn(0f, 1f)
+        val outgoingStartVolume = (if (isDucked) preDuckMasterVolume else null)
+            ?: playerA.volume.coerceIn(0f, 1f)
         auxiliaryPlayer.volume = 0f
         if (!playerA.isPlaying && playerA.playbackState == Player.STATE_READY) playerA.play()
         auxiliaryPlayer.playWhenReady = true
@@ -1339,7 +1383,8 @@ class DualPlayerEngine @Inject constructor(
         while (true) {
             if (!outgoingPlayer.playWhenReady && !incomingPlayer.playWhenReady) {
                 incomingPlayer.pause()
-                outgoingPlayer.volume = outgoingStartVolume
+                val abortScale = if (isDucked) DUCK_VOLUME_MULTIPLIER else 1f
+                outgoingPlayer.volume = (outgoingStartVolume * abortScale).coerceIn(0f, 1f)
                 setPauseAtEndOfMediaItems(false)
                 return
             }
@@ -1348,15 +1393,22 @@ class DualPlayerEngine @Inject constructor(
             val volIn = envelope(progress, settings.curveIn)
             val volOut = 1f - envelope(progress, settings.curveOut)
             val incomingTarget = incomingTrackReplayGainVolume ?: 1f
-            incomingPlayer.volume = (volIn * incomingTarget).coerceIn(0f, 1f)
-            outgoingPlayer.volume = (volOut * outgoingStartVolume).coerceIn(0f, 1f)
+            val duckScale = if (isDucked) DUCK_VOLUME_MULTIPLIER else 1f
+            incomingPlayer.volume = (volIn * incomingTarget * duckScale).coerceIn(0f, 1f)
+            outgoingPlayer.volume = (volOut * outgoingStartVolume * duckScale).coerceIn(0f, 1f)
 
             if (elapsed >= duration) break
             delay(stepMs)
         }
 
+        val finalIncomingTarget = incomingTrackReplayGainVolume ?: 1f
         outgoingPlayer.volume = 0f
-        incomingPlayer.volume = incomingTrackReplayGainVolume ?: 1f
+        if (isDucked) {
+            preDuckMasterVolume = finalIncomingTarget.coerceIn(0f, 1f)
+            incomingPlayer.volume = (finalIncomingTarget * DUCK_VOLUME_MULTIPLIER).coerceIn(0f, 1f)
+        } else {
+            incomingPlayer.volume = finalIncomingTarget.coerceIn(0f, 1f)
+        }
         incomingTrackReplayGainVolume = null
 
         removeMasterPlayerListeners(outgoingPlayer)
@@ -1499,6 +1551,9 @@ class DualPlayerEngine @Inject constructor(
         playbackPrefetchController.cancel(PlaybackWorkSlot.AUXILIARY_PLAYER)
         cancelAudioOffloadFallback()
         scope.coroutineContext[Job]?.cancel()
+        isDucked = false
+        preDuckMasterVolume = null
+        preDuckAuxiliaryVolume = null
         abandonAudioFocus()
         if (::playerA.isInitialized) {
             removeMasterPlayerListeners(playerA)

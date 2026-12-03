@@ -1,9 +1,13 @@
 package com.theveloper.pixelplay.utils
 
 import kotlinx.coroutines.delay
-import retrofit2.HttpException
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+
+class HttpStatusException(
+    val code: Int,
+    message: String = "HTTP $code"
+) : Exception(message)
 
 object NetworkRetryUtils {
     suspend fun <T> withNetworkRetry(
@@ -37,7 +41,7 @@ object NetworkRetryUtils {
 fun Throwable.isRetryableNetworkError(): Boolean {
     return when (this) {
         is IOException -> true
-        is HttpException -> code() == 429 || code() >= 500
+        is HttpStatusException -> code == 429 || code >= 500
         else -> false
     }
 }

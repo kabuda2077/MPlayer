@@ -84,8 +84,7 @@ fun NeteaseDashboardScreen(
                     }
                     // Logout button
                     IconButton(onClick = {
-                        viewModel.logout()
-                        onBack()
+                        viewModel.logout(onComplete = onBack)
                     }) {
                         Icon(
                             Icons.AutoMirrored.Rounded.Logout,

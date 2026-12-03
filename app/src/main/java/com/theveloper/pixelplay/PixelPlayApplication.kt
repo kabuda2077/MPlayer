@@ -43,9 +43,6 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
     lateinit var imageLoader: dagger.Lazy<ImageLoader>
 
     @Inject
-    lateinit var localArtworkCoilFetcherFactory: dagger.Lazy<com.theveloper.pixelplay.data.image.LocalArtworkCoilFetcher.Factory>
-
-    @Inject
     lateinit var themeStateHolder: dagger.Lazy<ThemeStateHolder>
 
     @Inject
@@ -72,6 +69,15 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
     @Inject
     lateinit var qqMusicRepository: dagger.Lazy<com.theveloper.pixelplay.data.qqmusic.QqMusicRepository>
 
+    @Inject
+    lateinit var pluginRepository: dagger.Lazy<com.theveloper.pixelplay.data.plugin.PluginRepository>
+
+    @Volatile
+    private var imageLoaderCreated = false
+
+    @Volatile
+    private var appUiStarted = false
+
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // AÑADE EL COMPANION OBJECT
@@ -83,6 +89,7 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
 
     private val appLifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
+            appUiStarted = true
             libraryStateHolder.get().restoreAfterTrimIfNeeded()
         }
     }
@@ -125,6 +132,7 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
             runCatching { onlineRecommendationRepository.get().warmupCache() }
             runCatching { neteaseRepository.get().ensureAuthInitialized() }
             runCatching { qqMusicRepository.get().ensureAuthInitialized() }
+            runCatching { pluginRepository.get().ensureEnabledPluginLoaded() }
         }
 
         startupScope.launch {
@@ -146,24 +154,23 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
     }
 
     override fun newImageLoader(): ImageLoader {
-        return imageLoader.get().newBuilder()
-            .components {
-                add(localArtworkCoilFetcherFactory.get())
-            }
-            .build()
+        imageLoaderCreated = true
+        return imageLoader.get()
     }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
 
-        imageLoader.get().memoryCache?.trimMemory(level)
+        if (imageLoaderCreated) {
+            imageLoader.get().memoryCache?.trimMemory(level)
+        }
 
-        if (
+        if (appUiStarted && (
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
-        ) {
+        )) {
             themeStateHolder.get().trimMemory(level)
         }
 
@@ -172,16 +179,20 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
             level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         ) {
-            artistImageRepository.get().clearCache()
+            if (appUiStarted) {
+                artistImageRepository.get().clearCache()
+            }
             MediaMetadataRetrieverPool.clear()
         }
 
-        libraryStateHolder.get().trimMemory(level)
+        if (appUiStarted) {
+            libraryStateHolder.get().trimMemory(level)
+        }
 
-        if (
+        if (imageLoaderCreated && (
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
-        ) {
+        )) {
             imageLoader.get().memoryCache?.clear()
         }
     }

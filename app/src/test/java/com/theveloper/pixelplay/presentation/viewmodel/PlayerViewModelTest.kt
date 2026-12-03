@@ -299,7 +299,11 @@ class PlayerViewModelTest {
             sessionToken,
             mockMediaControllerFactory,
             mockDownloadRepository,
-            mockOnlineLibraryRepository
+            OnlineActionsStateHolder(
+                mockContext,
+                mockDownloadRepository,
+                mockOnlineLibraryRepository
+            )
         )
     }
 

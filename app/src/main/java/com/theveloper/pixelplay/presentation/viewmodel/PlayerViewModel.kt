@@ -242,7 +242,7 @@ class PlayerViewModel @Inject constructor(
     private val sessionToken: SessionToken,
     private val mediaControllerFactory: com.theveloper.pixelplay.data.media.MediaControllerFactory,
     private val downloadRepository: DownloadRepository,
-    private val onlineLibraryRepository: OnlineLibraryRepository
+    private val onlineActionsStateHolder: OnlineActionsStateHolder
 ) : ViewModel() {
 
     private val _playerUiState = MutableStateFlow(PlayerUiState())
@@ -689,9 +689,6 @@ class PlayerViewModel @Inject constructor(
         playbackDispatchStateHolder.getSongsForCurrentFavoriteSelection()
 
     // Connectivity state delegated to ConnectivityStateHolder
-    val isWifiEnabled: StateFlow<Boolean> = connectivityStateHolder.isWifiEnabled
-    val isWifiRadioOn: StateFlow<Boolean> = connectivityStateHolder.isWifiRadioOn
-    val wifiName: StateFlow<String?> = connectivityStateHolder.wifiName
     val isBluetoothEnabled: StateFlow<Boolean> = connectivityStateHolder.isBluetoothEnabled
     val bluetoothName: StateFlow<String?> = connectivityStateHolder.bluetoothName
     val bluetoothAudioDeviceStates: StateFlow<List<BluetoothAudioDeviceState>> = connectivityStateHolder.bluetoothAudioDeviceStates
@@ -1625,11 +1622,15 @@ class PlayerViewModel @Inject constructor(
         connectivityStateHolder.initialize()
 
         // Initialize sleep timer state holder
+        val currentSongIdStateFlow = stablePlayerState
+            .map { it.currentSong?.id }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
         sleepTimerStateHolder.initialize(
             scope = viewModelScope,
             toastEmitter = { msg -> _toastEvents.emit(msg) },
             mediaControllerProvider = { mediaController },
-            currentSongIdProvider = { stablePlayerState.map { it.currentSong?.id }.stateIn(viewModelScope, SharingStarted.Eagerly, null) },
+            currentSongIdProvider = { currentSongIdStateFlow },
             songTitleResolver = { songId -> libraryStateHolder.allSongsById.value[songId]?.title ?: "Unknown" }
         )
 
@@ -2110,132 +2111,46 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun onDownloadButtonClick() {
-        val currentSong = playbackStateHolder.stablePlayerState.value.currentSong ?: return
-        if (DownloadTarget.fromSong(currentSong) == null) {
-            sendToast(context.getString(R.string.download_unsupported_source))
-            return
-        }
-        viewModelScope.launch {
-            val currentState = currentSongDownloadState.value
-            when (currentState?.status) {
-                DownloadStatus.QUEUED,
-                DownloadStatus.DOWNLOADING -> {
-                    downloadRepository.cancel(currentSong.contentUriString)
-                    sendToast(context.getString(R.string.download_cancelled))
-                }
-                DownloadStatus.COMPLETED -> {
-                    _downloadNavigationRequests.emit(Unit)
-                }
-                DownloadStatus.FAILED,
-                DownloadStatus.CANCELED -> {
-                    downloadRepository.retry(currentState)
-                    sendToast(context.getString(R.string.download_retry_started))
-                }
-                else -> {
-                    when (startDownloadBoundary(currentSong)) {
-                        DownloadStartResult.STARTED -> sendToast(context.getString(R.string.download_started))
-                        DownloadStartResult.ALREADY_ACTIVE -> sendToast(context.getString(R.string.download_already_active))
-                        DownloadStartResult.ALREADY_DOWNLOADED -> sendToast(context.getString(R.string.download_already_downloaded))
-                    }
-                }
-            }
-        }
-    }
+    fun onDownloadButtonClick() = onlineActionsStateHolder.onDownloadButtonClick(
+        scope = viewModelScope,
+        currentSong = playbackStateHolder.stablePlayerState.value.currentSong,
+        currentDownloadState = currentSongDownloadState.value,
+        sendToast = ::sendToast,
+        onOpenDownloads = { _downloadNavigationRequests.emit(Unit) }
+    )
 
-    fun downloadSelectedSongs(songs: List<Song>) {
-        viewModelScope.launch {
-            val downloadable = songs.filter { DownloadTarget.fromSong(it) != null }
-            if (downloadable.isEmpty()) {
-                sendToast(context.getString(R.string.download_unsupported_source))
-                return@launch
-            }
-            var started = 0
-            var skipped = 0
-            downloadable.forEach { song ->
-                when (startDownloadBoundary(song)) {
-                    DownloadStartResult.STARTED -> started++
-                    DownloadStartResult.ALREADY_ACTIVE,
-                    DownloadStartResult.ALREADY_DOWNLOADED -> skipped++
-                }
-            }
-            val unsupported = songs.size - downloadable.size
-            val message = when {
-                started > 0 -> context.getString(R.string.download_batch_started, started, skipped + unsupported)
-                skipped + unsupported > 0 -> context.getString(R.string.download_batch_all_skipped, skipped + unsupported)
-                else -> context.getString(R.string.download_unsupported_source)
-            }
-            sendToast(message)
-        }
-    }
+    fun downloadSelectedSongs(songs: List<Song>) = onlineActionsStateHolder.downloadSelectedSongs(
+        scope = viewModelScope,
+        songs = songs,
+        sendToast = ::sendToast
+    )
 
-    fun downloadTransientSong(song: TransientOnlineSong) {
-        viewModelScope.launch {
-            when (downloadRepository.startDownload(song)) {
-                DownloadStartResult.STARTED -> sendToast(context.getString(R.string.download_started))
-                DownloadStartResult.ALREADY_ACTIVE -> sendToast(context.getString(R.string.download_already_active))
-                DownloadStartResult.ALREADY_DOWNLOADED -> sendToast(context.getString(R.string.download_already_downloaded))
-            }
-        }
-    }
+    fun downloadTransientSong(song: TransientOnlineSong) = onlineActionsStateHolder.downloadTransientSong(
+        scope = viewModelScope,
+        song = song,
+        sendToast = ::sendToast
+    )
 
-    fun transientFavoriteSongId(song: TransientOnlineSong): String? = when (song.source) {
-        com.theveloper.pixelplay.data.plugin.PluginSource.NETEASE ->
-            song.sourceSongId.toLongOrNull()?.let {
-                com.theveloper.pixelplay.data.repository.OnlineLibraryIds.neteaseSong(it).toString()
-            }
-        com.theveloper.pixelplay.data.plugin.PluginSource.QQ_MUSIC ->
-            com.theveloper.pixelplay.data.repository.OnlineLibraryIds.qqSong(song.sourceSongId).toString()
-        else -> null
-    }
+    fun transientFavoriteSongId(song: TransientOnlineSong): String? =
+        onlineActionsStateHolder.transientFavoriteSongId(song)
 
-    fun favoriteTransientSong(song: TransientOnlineSong) {
-        if (!song.canSaveToLibrary) {
-            sendToast(context.getString(R.string.search_online_save_download_required))
-            return
-        }
-        val existingId = transientFavoriteSongId(song)
-        if (existingId != null && favoriteSongIds.value.contains(existingId)) {
-            viewModelScope.launch {
-                setFavoriteStatusEverywhere(existingId, false)
-            }
-            return
-        }
-        viewModelScope.launch {
-            onlineLibraryRepository.saveSong(song)
-                .onSuccess { saved ->
-                    setFavoriteStatusEverywhere(saved.libraryId.toString(), true)
-                    sendToast(context.getString(R.string.search_online_saved_to_favorites))
-                }
-                .onFailure { error ->
-                    Timber.w(error, "Unable to save online song to favorites")
-                    sendToast(context.getString(R.string.search_online_save_failed))
-                }
-        }
-    }
+    fun favoriteTransientSong(song: TransientOnlineSong) = onlineActionsStateHolder.favoriteTransientSong(
+        scope = viewModelScope,
+        song = song,
+        favoriteSongIds = favoriteSongIds.value,
+        setFavoriteStatus = ::setFavoriteStatusEverywhere,
+        sendToast = ::sendToast
+    )
 
     fun materializeTransientSong(
         song: TransientOnlineSong,
         onSaved: (Song) -> Unit
-    ) {
-        if (!song.canSaveToLibrary) {
-            sendToast(context.getString(R.string.search_online_save_download_required))
-            return
-        }
-        viewModelScope.launch {
-            onlineLibraryRepository.saveSong(song)
-                .onSuccess { saved -> onSaved(saved.song) }
-                .onFailure { error ->
-                    Timber.w(error, "Unable to save online song for playlist")
-                    sendToast(context.getString(R.string.search_online_save_failed))
-                }
-        }
-    }
-
-    private suspend fun startDownloadBoundary(song: Song): DownloadStartResult {
-        LibrarySong.from(song)?.let { return downloadRepository.startDownload(it) }
-        return downloadRepository.startDownload(TransientOnlineSong.from(song))
-    }
+    ) = onlineActionsStateHolder.materializeTransientSong(
+        scope = viewModelScope,
+        song = song,
+        sendToast = ::sendToast,
+        onSaved = onSaved
+    )
 
     fun toggleFavoriteSpecificSong(song: Song, removing: Boolean = false) {
         viewModelScope.launch {

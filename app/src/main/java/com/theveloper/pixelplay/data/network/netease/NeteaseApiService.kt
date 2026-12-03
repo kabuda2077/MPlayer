@@ -35,29 +35,13 @@ class NeteaseApiService @Inject constructor(
         private const val TAG = "NeteaseApi"
     }
 
-    private val cookieLock = Any()
-    private val cookieStore: MutableMap<String, MutableList<Cookie>> = mutableMapOf()
-
     @Volatile
     private var persistedCookies: Map<String, String> = emptyMap()
 
+    // Cookies are managed explicitly via persistedCookies + Cookie header so requests with
+    // usePersistedCookies = false never leak session cookies and Set-Cookie cannot clobber login state.
     private val okHttpClient: OkHttpClient = baseOkHttpClient.newBuilder()
-        .cookieJar(object : CookieJar {
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                val host = url.host
-                synchronized(cookieLock) {
-                    val list = cookieStore.getOrPut(host) { mutableListOf() }
-                    list.removeAll { c -> cookies.any { it.name == c.name } }
-                    list.addAll(cookies)
-                }
-            }
-
-            override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                return synchronized(cookieLock) {
-                    cookieStore[url.host]?.toList() ?: emptyList()
-                }
-            }
-        })
+        .cookieJar(CookieJar.NO_COOKIES)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
@@ -67,54 +51,22 @@ class NeteaseApiService @Inject constructor(
     /** Check if user is logged in (has MUSIC_U cookie) */
     fun hasLogin(): Boolean = !persistedCookies["MUSIC_U"].isNullOrBlank()
 
-    /** Set persisted cookies from saved state and inject into CookieJar */
+    /** Set persisted cookies from saved state */
     fun setPersistedCookies(cookies: Map<String, String>) {
         val m = cookies.toMutableMap()
         m.putIfAbsent("os", "pc")
         m.putIfAbsent("appver", "8.10.35")
         persistedCookies = m.toMap()
-
-        synchronized(cookieLock) {
-            seedCookieJarFromPersistedLocked("music.163.com")
-            seedCookieJarFromPersistedLocked("interface.music.163.com")
-        }
     }
 
     /** Get all cookies currently in memory */
-    fun getCookies(): Map<String, String> = synchronized(cookieLock) {
-        val result = LinkedHashMap<String, String>()
-        cookieStore.values.forEach { list ->
-            list.forEach { cookie -> result[cookie.name] = cookie.value }
-        }
-        result
-    }
+    fun getCookies(): Map<String, String> = persistedCookies
 
     fun logout() {
-        synchronized(cookieLock) {
-            cookieStore.clear()
-        }
         persistedCookies = emptyMap()
     }
 
-    private fun seedCookieJarFromPersistedLocked(host: String) {
-        val list = cookieStore.getOrPut(host) { mutableListOf() }
-        persistedCookies.forEach { (name, value) ->
-            val c = Cookie.Builder()
-                .name(name).value(value)
-                .domain(host).path("/")
-                .build()
-            list.removeAll { it.name == name }
-            list.add(c)
-        }
-    }
-
-    private fun getCookie(name: String): String? = synchronized(cookieLock) {
-        cookieStore.values
-            .asSequence()
-            .flatMap { it.asSequence() }
-            .firstOrNull { it.name == name }
-            ?.value
-    }
+    private fun getCookie(name: String): String? = persistedCookies[name]
 
     private fun buildPersistedCookieHeader(): String? {
         val map = persistedCookies.toMutableMap()

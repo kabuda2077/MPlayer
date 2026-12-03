@@ -24,7 +24,7 @@ class CloudLibraryProjector @Inject constructor(
     private val playlistPreferencesRepository: PlaylistPreferencesRepository
 ) {
     suspend fun hasCachedSongs(): Boolean =
-        neteaseDao.getNeteaseCount() > 0 || qqMusicDao.getAllQqMusicSongsList().isNotEmpty()
+        neteaseDao.getNeteaseCount() > 0 || qqMusicDao.getQqMusicCount() > 0
 
     suspend fun projectAll() {
         projectNetease()

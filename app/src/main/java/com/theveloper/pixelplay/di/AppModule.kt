@@ -35,6 +35,7 @@ import com.theveloper.pixelplay.data.preferences.PlaylistPreferencesRepository
 import com.theveloper.pixelplay.data.preferences.dataStore
 import com.theveloper.pixelplay.data.media.SongMetadataEditor
 import com.theveloper.pixelplay.data.network.deezer.DeezerApiService
+import com.theveloper.pixelplay.data.network.deezer.OkHttpDeezerApiService
 import com.theveloper.pixelplay.data.network.netease.NeteaseApiService
 import com.theveloper.pixelplay.data.netease.NeteaseRepository
 import com.theveloper.pixelplay.data.qqmusic.QqLyricsFetcher
@@ -68,31 +69,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 
 
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
-
-    @Singleton
-    @Provides
-    fun provideOnlineLibraryRepository(
-        implementation: OnlineLibraryRepositoryImpl
-    ): OnlineLibraryRepository = implementation
-
-    @Singleton
-    @Provides
-    fun provideOnlineRecommendationRepository(
-        implementation: OnlineRecommendationRepositoryImpl
-    ): OnlineRecommendationRepository = implementation
-
-    @Singleton
-    @Provides
-    fun providePlaybackSourceGateway(
-        resolver: PlaybackSourceResolver
-    ): PlaybackSourceGateway = resolver
 
     @Singleton
     @Provides
@@ -244,12 +225,6 @@ object AppModule {
 
     @Singleton
     @Provides
-    fun provideQqMusicDao(database: PixelPlayDatabase): com.theveloper.pixelplay.data.database.QqMusicDao {
-        return database.qqmusicDao()
-    }
-
-    @Singleton
-    @Provides
     fun provideAiCacheDao(database: PixelPlayDatabase): AiCacheDao {
         return database.aiCacheDao()
     }
@@ -257,18 +232,6 @@ object AppModule {
     @Provides
     fun provideAiUsageDao(database: PixelPlayDatabase): AiUsageDao {
         return database.aiUsageDao()
-    }
-
-    @Singleton
-    @Provides
-    fun providePluginDao(database: PixelPlayDatabase): PluginDao {
-        return database.pluginDao()
-    }
-
-    @Singleton
-    @Provides
-    fun provideDownloadDao(database: PixelPlayDatabase): DownloadDao {
-        return database.downloadDao()
     }
 
     @Singleton
@@ -281,7 +244,8 @@ object AppModule {
     @Singleton
     fun provideImageLoader(
         @ApplicationContext context: Context,
-        okHttpClient: OkHttpClient
+        okHttpClient: OkHttpClient,
+        localArtworkCoilFetcherFactory: com.theveloper.pixelplay.data.image.LocalArtworkCoilFetcher.Factory
     ): ImageLoader {
         // Add interceptor for QQ Music images sharing the base client's connection pool & DNS
         val imageOkHttpClient = okHttpClient.newBuilder()
@@ -304,6 +268,9 @@ object AppModule {
 
         return ImageLoader.Builder(context)
             .okHttpClient(imageOkHttpClient)
+            .components {
+                add(localArtworkCoilFetcherFactory)
+            }
             .dispatcher(Dispatchers.Default) // Use CPU-bound dispatcher for decoding
             .allowHardware(true) // Re-enable hardware bitmaps for better performance
             .memoryCache {
@@ -370,12 +337,6 @@ object AppModule {
             userPreferencesRepository = userPreferencesRepository,
             musicDao = musicDao
         )
-    }
-
-    @Singleton
-    @Provides
-    fun provideNeteaseDao(database: PixelPlayDatabase): com.theveloper.pixelplay.data.database.NeteaseDao {
-        return database.neteaseDao()
     }
 
     @Provides
@@ -494,26 +455,12 @@ object AppModule {
     }
 
     /**
-     * Provee una instancia de Retrofit para la API de Deezer.
+     * Provee el servicio de API de Deezer sobre el OkHttpClient compartido.
      */
     @Provides
     @Singleton
-    @DeezerRetrofit
-    fun provideDeezerRetrofit(okHttpClient: OkHttpClient): Retrofit {
-        return Retrofit.Builder()
-            .baseUrl("https://api.deezer.com/")
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
-            .build()
-    }
-
-    /**
-     * Provee el servicio de la API de Deezer.
-     */
-    @Provides
-    @Singleton
-    fun provideDeezerApiService(@DeezerRetrofit retrofit: Retrofit): DeezerApiService {
-        return retrofit.create(DeezerApiService::class.java)
+    fun provideDeezerApiService(okHttpClient: OkHttpClient): DeezerApiService {
+        return OkHttpDeezerApiService(okHttpClient)
     }
 
     /**

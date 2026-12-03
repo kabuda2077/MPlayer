@@ -18,7 +18,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -51,16 +50,6 @@ data class BluetoothAudioDeviceState(
 class ConnectivityStateHolder @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    // WiFi State
-    private val _isWifiEnabled = MutableStateFlow(false)
-    val isWifiEnabled: StateFlow<Boolean> = _isWifiEnabled.asStateFlow()
-
-    private val _isWifiRadioOn = MutableStateFlow(false)
-    val isWifiRadioOn: StateFlow<Boolean> = _isWifiRadioOn.asStateFlow()
-
-    private val _wifiName = MutableStateFlow<String?>(null)
-    val wifiName: StateFlow<String?> = _wifiName.asStateFlow()
-
     private val _isOnline = MutableStateFlow(false)
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
@@ -88,10 +77,9 @@ class ConnectivityStateHolder @Inject constructor(
     }
 
     /**
-     * Manually refresh local connection info (e.g. WiFi SSID).
+     * Manually refresh local connection info (e.g. connected Bluetooth audio devices).
      */
     fun refreshLocalConnectionInfo(refreshBluetoothDevices: Boolean = false) {
-        updateWifiInfo()
         if (refreshBluetoothDevices) {
             refreshBluetoothAudioDevices()
         } else {
@@ -102,8 +90,6 @@ class ConnectivityStateHolder @Inject constructor(
     // System services
     private val connectivityManager: ConnectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    private val wifiManager: WifiManager? =
-        context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val bluetoothManager: BluetoothManager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager.adapter
@@ -112,7 +98,6 @@ class ConnectivityStateHolder @Inject constructor(
 
     // Callbacks and receivers
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private var wifiStateReceiver: BroadcastReceiver? = null
     private var bluetoothStateReceiver: BroadcastReceiver? = null
     private var audioDeviceCallback: android.media.AudioDeviceCallback? = null
 
@@ -129,18 +114,12 @@ class ConnectivityStateHolder @Inject constructor(
         // Initial state check
         val activeNetwork = connectivityManager.activeNetwork
         val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
-        updateWifiRadioState()
-        _isWifiEnabled.value = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        if (_isWifiEnabled.value) {
-            updateWifiInfo()
-        }
-        
         _isOnline.value = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
                 capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 
         updateBluetoothEnabledState()
 
-        // Register WiFi network callback
+        // Register network callback
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             // Track all valid networks to handle rapid switching
             private val availableNetworks = mutableSetOf<Network>()
@@ -160,21 +139,11 @@ class ConnectivityStateHolder @Inject constructor(
                 }
                 
                 checkConnectivity()
-                
-                if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    _isWifiEnabled.value = true
-                    updateWifiInfo()
-                }
             }
 
             override fun onLost(network: Network) {
                 availableNetworks.remove(network)
                 checkConnectivity()
-                
-                val currentNetwork = connectivityManager.activeNetwork
-                val caps = connectivityManager.getNetworkCapabilities(currentNetwork)
-                _isWifiEnabled.value = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-                if (!_isWifiEnabled.value) _wifiName.value = null
             }
             
             private fun checkConnectivity() {
@@ -186,16 +155,6 @@ class ConnectivityStateHolder @Inject constructor(
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         connectivityManager.registerNetworkCallback(request, networkCallback!!)
-
-        // Register receivers
-        wifiStateReceiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action == WifiManager.WIFI_STATE_CHANGED_ACTION) {
-                     updateWifiRadioState()
-                }
-            }
-        }
-        context.registerReceiver(wifiStateReceiver, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))
 
         bluetoothStateReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -248,19 +207,6 @@ class ConnectivityStateHolder @Inject constructor(
         }
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         updateAudioDevices()
-    }
-
-    private fun updateWifiRadioState() {
-        _isWifiRadioOn.value = wifiManager?.isWifiEnabled == true
-    }
-
-    private fun updateWifiInfo() {
-        _wifiName.value = if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R && hasFineLocationPermission()) {
-            readConnectedWifiSsid()
-        } else {
-            // On Android 12+ avoid SSID reads because connectivity status does not require location data.
-            "WiFi Connected"
-        }
     }
 
     private fun updateBluetoothName(connectedAudioDevices: List<String>) {
@@ -503,21 +449,6 @@ class ConnectivityStateHolder @Inject constructor(
     }
 
     @SuppressLint("MissingPermission")
-    @Suppress("DEPRECATION")
-    private fun readConnectedWifiSsid(): String? {
-        if (!hasFineLocationPermission()) return null
-
-        val info = wifiManager?.connectionInfo ?: return null
-        if (info.supplicantState != android.net.wifi.SupplicantState.COMPLETED) return null
-
-        var ssid = info.ssid
-        if (ssid.startsWith("\"") && ssid.endsWith("\"")) {
-            ssid = ssid.substring(1, ssid.length - 1)
-        }
-        return ssid
-    }
-
-    @SuppressLint("MissingPermission")
     private fun readBluetoothEnabledState(): Boolean {
         if (!hasBluetoothConnectPermission()) return false
 
@@ -573,12 +504,15 @@ class ConnectivityStateHolder @Inject constructor(
         networkCallback?.let { 
             runCatching { connectivityManager.unregisterNetworkCallback(it) }
         }
-        wifiStateReceiver?.let { 
-            runCatching { context.unregisterReceiver(it) }
-        }
+        networkCallback = null
         bluetoothStateReceiver?.let { 
             runCatching { context.unregisterReceiver(it) }
         }
+        bluetoothStateReceiver = null
+        audioDeviceCallback?.let {
+            runCatching { audioManager.unregisterAudioDeviceCallback(it) }
+        }
+        audioDeviceCallback = null
         if (hasBluetoothScanPermission()) {
             bluetoothAdapter?.takeIf { isBluetoothDiscoveryActive(it) }?.let {
                 cancelBluetoothDiscovery(it)

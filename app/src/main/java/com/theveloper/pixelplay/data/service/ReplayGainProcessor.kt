@@ -81,7 +81,7 @@ class ReplayGainProcessor(
      * [userSelectedVolume]).
      */
     fun onPlayerVolumeChanged(volume: Float) {
-        if (engine.isTransitionRunning()) return
+        if (engine.isTransitionRunning() || engine.isAudioFocusDucked) return
         val expected = expectedVolume
         if (expected != null && abs(expected - volume) < 0.001f) {
             expectedVolume = null
@@ -93,10 +93,16 @@ class ReplayGainProcessor(
 
     private fun setPlayerVolume(player: Player, volume: Float) {
         val clampedVolume = volume.coerceIn(0f, 1f)
-        expectedVolume = clampedVolume
+        val effectiveVolume = if (engine.isAudioFocusDucked) {
+            engine.updatePreDuckMasterVolume(clampedVolume)
+            (clampedVolume * DualPlayerEngine.DUCK_VOLUME_MULTIPLIER).coerceIn(0f, 1f)
+        } else {
+            clampedVolume
+        }
+        expectedVolume = effectiveVolume
         playbackRequestCoordinator.dispatchTransport(
             player,
-            PlaybackTransportCommand.SetVolume(clampedVolume)
+            PlaybackTransportCommand.SetVolume(effectiveVolume)
         )
     }
 

@@ -94,9 +94,6 @@ class UserPreferencesRepository @Inject constructor(
         val ALLOWED_DIRECTORIES = stringSetPreferencesKey("allowed_directories")
         val BLOCKED_DIRECTORIES = stringSetPreferencesKey("blocked_directories")
         val INITIAL_SETUP_DONE = booleanPreferencesKey("initial_setup_done")
-        val PLAYER_THEME_PREFERENCE = stringPreferencesKey("player_theme_preference_v2")
-        val ALBUM_ART_PALETTE_STYLE = stringPreferencesKey("album_art_palette_style_v1")
-        val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         val FAVORITE_SONG_IDS = stringSetPreferencesKey("favorite_song_ids")
         val USER_PLAYLISTS = stringPreferencesKey("user_playlists_json_v1")
         val PLAYLIST_SONG_ORDER_MODES = stringPreferencesKey("playlist_song_order_modes")
@@ -173,27 +170,8 @@ class UserPreferencesRepository @Inject constructor(
         val ARTIST_SETTINGS_RESCAN_REQUIRED =
             booleanPreferencesKey("artist_settings_rescan_required")
 
-        // Equalizer
-        val EQUALIZER_ENABLED = booleanPreferencesKey("equalizer_enabled")
-        val EQUALIZER_PRESET = stringPreferencesKey("equalizer_preset")
-        val EQUALIZER_CUSTOM_BANDS = stringPreferencesKey("equalizer_custom_bands")
-        val BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
-        val VIRTUALIZER_STRENGTH = intPreferencesKey("virtualizer_strength")
-        val BASS_BOOST_ENABLED = booleanPreferencesKey("bass_boost_enabled")
-        val VIRTUALIZER_ENABLED = booleanPreferencesKey("virtualizer_enabled")
-        val LOUDNESS_ENHANCER_ENABLED = booleanPreferencesKey("loudness_enhancer_enabled")
-        val LOUDNESS_ENHANCER_STRENGTH = intPreferencesKey("loudness_enhancer_strength")
-
         // Dismissed warning states
-        val BASS_BOOST_DISMISSED = booleanPreferencesKey("bass_boost_dismissed")
-        val VIRTUALIZER_DISMISSED = booleanPreferencesKey("virtualizer_dismissed")
-        val LOUDNESS_DISMISSED = booleanPreferencesKey("loudness_dismissed")
         val BACKUP_INFO_DISMISSED = booleanPreferencesKey("backup_info_dismissed")
-
-        // Equalizer view
-        val VIEW_MODE = stringPreferencesKey("equalizer_view_mode")
-        val CUSTOM_PRESETS = stringPreferencesKey("custom_presets_json")
-        val PINNED_PRESETS = stringPreferencesKey("pinned_presets_json")
 
         // Library sync
         val LAST_SYNC_TIMESTAMP = longPreferencesKey("last_sync_timestamp")

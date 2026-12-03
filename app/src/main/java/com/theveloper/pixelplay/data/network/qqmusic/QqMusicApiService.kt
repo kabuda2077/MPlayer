@@ -51,29 +51,13 @@ class QqMusicApiService @Inject constructor(
         val durationMs: Long
     )
 
-    private val cookieLock = Any()
-    private val cookieStore: MutableMap<String, MutableList<Cookie>> = mutableMapOf()
-
     @Volatile
     private var persistedCookies: Map<String, String> = emptyMap()
 
+    // Manage cookies exclusively via persistedCookies + explicit Cookie header so
+    // Set-Cookie responses from c6.y.qq.com cannot overwrite or clear active login cookies.
     private val okHttpClient: OkHttpClient = baseOkHttpClient.newBuilder()
-        .cookieJar(object : CookieJar {
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                val host = url.host
-                synchronized(cookieLock) {
-                    val list = cookieStore.getOrPut(host) { mutableListOf() }
-                    list.removeAll { c -> cookies.any { it.name == c.name } }
-                    list.addAll(cookies)
-                }
-            }
-
-            override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                return synchronized(cookieLock) {
-                    cookieStore[url.host]?.toList() ?: emptyList()
-                }
-            }
-        })
+        .cookieJar(CookieJar.NO_COOKIES)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
@@ -87,19 +71,9 @@ class QqMusicApiService @Inject constructor(
     fun setPersistedCookies(cookies: Map<String, String>) {
         persistedCookies = cookies.toMap()
         logCookieKeyDiagnostics("setPersistedCookies")
-        synchronized(cookieLock) {
-            seedCookieJarLocked("y.qq.com")
-            seedCookieJarLocked("u6.y.qq.com")
-            seedCookieJarLocked("u.y.qq.com")
-            seedCookieJarLocked("c.y.qq.com")
-            seedCookieJarLocked("c6.y.qq.com")
-        }
     }
 
     fun logout() {
-        synchronized(cookieLock) {
-            cookieStore.clear()
-        }
         persistedCookies = emptyMap()
     }
 
@@ -909,20 +883,6 @@ class QqMusicApiService @Inject constructor(
     private fun buildPersistedCookieHeader(): String? {
         if (persistedCookies.isEmpty()) return null
         return persistedCookies.entries.joinToString("; ") { (k, v) -> "$k=$v" }
-    }
-
-    private fun seedCookieJarLocked(host: String) {
-        val list = cookieStore.getOrPut(host) { mutableListOf() }
-        persistedCookies.forEach { (name, value) ->
-            val c = Cookie.Builder()
-                .name(name)
-                .value(value)
-                .domain(host)
-                .path("/")
-                .build()
-            list.removeAll { it.name == name }
-            list.add(c)
-        }
     }
 
     private fun logCookieKeyDiagnostics(stage: String) {

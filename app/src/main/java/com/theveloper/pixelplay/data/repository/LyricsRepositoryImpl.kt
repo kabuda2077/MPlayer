@@ -41,7 +41,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Response
-import retrofit2.HttpException
+import com.theveloper.pixelplay.utils.HttpStatusException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -129,7 +129,7 @@ class LyricsRepositoryImpl @Inject constructor(
         operationName: String,
         maxAttempts: Int = NETWORK_RETRY_ATTEMPTS,
         initialDelayMs: Long = NETWORK_RETRY_INITIAL_DELAY_MS,
-        shouldRetry: (Throwable) -> Boolean = { it is IOException || (it is HttpException && (it.code() == 429 || it.code() >= 500)) },
+        shouldRetry: (Throwable) -> Boolean = { it is IOException || (it is HttpStatusException && (it.code == 429 || it.code >= 500)) },
         block: suspend () -> T
     ): T {
         return NetworkRetryUtils.withNetworkRetry(
@@ -1048,11 +1048,11 @@ class LyricsRepositoryImpl @Inject constructor(
         } catch (e: Exception) {
             LogUtils.e(this@LyricsRepositoryImpl, e, "Error fetching lyrics from remote")
             when {
-                e is HttpException && e.code() == 404 -> Result.failure(NoLyricsFoundException())
+                e is HttpStatusException && e.code == 404 -> Result.failure(NoLyricsFoundException())
                 e is SocketTimeoutException -> Result.failure(LyricsException(context.getString(R.string.lyrics_fetch_timeout), e))
                 e is UnknownHostException -> Result.failure(LyricsException(context.getString(R.string.lyrics_network_error), e))
                 e is IOException -> Result.failure(LyricsException(context.getString(R.string.lyrics_network_error), e))
-                e is HttpException -> Result.failure(LyricsException(context.getString(R.string.lyrics_server_error, e.code()), e))
+                e is HttpStatusException -> Result.failure(LyricsException(context.getString(R.string.lyrics_server_error, e.code), e))
                 else -> Result.failure(LyricsException(context.getString(R.string.lyrics_failed_to_fetch_from_remote), e))
             }
         }
@@ -1082,7 +1082,7 @@ class LyricsRepositoryImpl @Inject constructor(
                 e is SocketTimeoutException -> Result.failure(LyricsException(context.getString(R.string.lyrics_fetch_timeout), e))
                 e is UnknownHostException -> Result.failure(LyricsException(context.getString(R.string.lyrics_network_error), e))
                 e is IOException -> Result.failure(LyricsException(context.getString(R.string.lyrics_network_error), e))
-                e is HttpException -> Result.failure(LyricsException(context.getString(R.string.lyrics_server_error, e.code()), e))
+                e is HttpStatusException -> Result.failure(LyricsException(context.getString(R.string.lyrics_server_error, e.code), e))
                 else -> Result.failure(LyricsException(context.getString(R.string.lyrics_failed_to_search), e))
             }
         }

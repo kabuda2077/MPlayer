@@ -17,7 +17,8 @@ class GenericOpenAiClient(
     private val apiKey: String,
     private val baseUrl: String,
     private val defaultModelId: String,
-    private val providerName: String = "OpenAI"
+    private val providerName: String = "OpenAI",
+    baseOkHttpClient: OkHttpClient = OkHttpClient()
 ) : AiClient {
     
     @Serializable
@@ -42,7 +43,7 @@ class GenericOpenAiClient(
     @Serializable
     private data class ModelsResponse(val data: List<ModelItem>)
     
-    private val client = OkHttpClient.Builder()
+    private val client = baseOkHttpClient.newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

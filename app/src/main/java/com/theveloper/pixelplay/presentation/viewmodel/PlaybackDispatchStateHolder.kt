@@ -642,19 +642,19 @@ class PlaybackDispatchStateHolder @Inject constructor(
         }
 
         beginPreparingSong(effectiveStartSong)
-            val startMediaItem = buildResolvedPlaybackMediaItem(
-                song = effectiveStartSong,
-                playbackRequestId = requestToken.requestId,
-                playlistId = playlistId
-            ) ?: return
+        cb.updateUiState {
+            it.copy(
+                currentPlaybackQueue = songsToPlay.toPlaybackQueue(),
+                currentQueueSourceName = queueName
+            )
+        }
+        cb.showSheet()
 
-            cb.updateUiState {
-                it.copy(
-                    currentPlaybackQueue = songsToPlay.toPlaybackQueue(),
-                    currentQueueSourceName = queueName
-                )
-            }
-            cb.showSheet()
+        val startMediaItem = buildResolvedPlaybackMediaItem(
+            song = effectiveStartSong,
+            playbackRequestId = requestToken.requestId,
+            playlistId = playlistId
+        ) ?: return
 
             val playSongsAction = {
                 // Use Direct Engine Access to avoid TransactionTooLargeException on Binder
@@ -759,6 +759,7 @@ class PlaybackDispatchStateHolder @Inject constructor(
     fun loadAndPlaySong(song: Song) {
         cancelPendingFullQueuePlayback()
         beginPreparingSong(song)
+        cb.showSheet()
         val controller = cb.getController()
         if (controller == null) {
             playbackRequestCoordinator.deferUntilPlayerReady {
@@ -771,7 +772,6 @@ class PlaybackDispatchStateHolder @Inject constructor(
             val mediaItem = buildResolvedPlaybackMediaItem(song, requestId)
                 ?: return@launchLatest
             ensureCurrent()
-            cb.showSheet()
             if (controller.currentMediaItem?.mediaId == song.id) {
                 if (!controller.playWhenReady) {
                     playbackRequestCoordinator.dispatchTransport(controller, PlaybackTransportCommand.Play)

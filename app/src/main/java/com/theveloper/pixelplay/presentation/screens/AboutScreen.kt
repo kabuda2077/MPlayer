@@ -122,8 +122,8 @@ private data class Contributor(
 private val CoreMaintainer = Contributor(
     id = "theovilardo",
     displayName = "Theo Vilardo",
-    role = "Creator and maintainer",
-    detail = "Building MPlayer with direct community feedback.",
+    role = "Upstream PixelPlayer creator",
+    detail = "Creator and maintainer of upstream PixelPlayer, the foundation MPlayer builds upon.",
     avatarUrl = "https://avatars.githubusercontent.com/u/26845343?v=4",
     iconRes = R.drawable.round_developer_board_24,
     githubUrl = "https://github.com/theovilardo",
@@ -133,8 +133,8 @@ private val PinnedCommunityMembers = listOf(
     Contributor(
         id = "lostf1sh",
         displayName = "@lostf1sh",
-        role = "Most active contributor",
-        detail = "Has contributed enormously across core features, architecture and reliability.",
+        role = "Upstream top contributor",
+        detail = "Contributed extensively to upstream PixelPlayer core features, architecture and reliability.",
         badge = "Top Impact",
         iconRes = R.drawable.rounded_celebration_24,
         githubUrl = "https://github.com/lostf1sh",
@@ -151,8 +151,8 @@ private val PinnedCommunityMembers = listOf(
     Contributor(
         id = "colbycabrera",
         displayName = "@ColbyCabrera",
-        role = "Early contributor",
-        detail = "Helped shape MPlayer in the first stages of the app.",
+        role = "Upstream early contributor",
+        detail = "Helped shape upstream PixelPlayer in the early stages of the project.",
         badge = "Early Support",
         iconRes = R.drawable.round_newspaper_24,
         githubUrl = "https://github.com/ColbyCabrera",
