@@ -58,7 +58,7 @@ import com.theveloper.pixelplay.data.preferences.sanitizeNavBarCornerRadius
 import com.theveloper.pixelplay.presentation.components.OptimizedAlbumArt
 import com.theveloper.pixelplay.presentation.components.WavySliderExpressive
 import com.theveloper.pixelplay.presentation.components.player.AnimatedPlaybackControls
-import com.theveloper.pixelplay.presentation.viewmodel.PlayerViewModel
+import com.theveloper.pixelplay.presentation.viewmodel.ExternalPlayerViewModel
 import com.theveloper.pixelplay.utils.formatDuration
 import kotlin.math.roundToLong
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -66,15 +66,15 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 @OptIn(UnstableApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExternalPlayerOverlay(
-    playerViewModel: PlayerViewModel,
+    viewModel: ExternalPlayerViewModel,
     onDismiss: () -> Unit,
     onOpenFullPlayer: () -> Unit
 ) {
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-    val playbackPosition by playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
-    val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val playbackPosition by viewModel.currentPosition.collectAsStateWithLifecycle()
+    val navBarCornerRadiusRaw by viewModel.navBarCornerRadius.collectAsStateWithLifecycle()
     val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
-    val currentSong = stablePlayerState.currentSong
+    val currentSong = uiState.currentSong
 
     var sheetVisible by remember { mutableStateOf(true) }
     var awaitingSong by remember { mutableStateOf(true) }
@@ -156,7 +156,7 @@ fun ExternalPlayerOverlay(
                         CircularProgressIndicator()
                     }
                 } else {
-                    val totalDuration = stablePlayerState.totalDuration.coerceAtLeast(0L)
+                    val totalDuration = uiState.totalDuration.coerceAtLeast(0L)
                     val position = playbackPosition.coerceIn(0L, totalDuration)
                     val progressFraction = if (totalDuration > 0) position.toFloat() / totalDuration else 0f
                     val colorScheme = MaterialTheme.colorScheme
@@ -260,14 +260,14 @@ fun ExternalPlayerOverlay(
                                 val finalFraction = finalValue.coerceIn(0f, 1f)
                                 sliderPosition = finalFraction
                                 val targetPosition = (finalFraction * totalDuration).roundToLong()
-                                playerViewModel.seekTo(targetPosition)
+                                viewModel.seekTo(targetPosition)
                                 isUserScrubbing = false
                             },
                             activeTrackColor = progressColor,
                             inactiveTrackColor = progressColor.copy(alpha = 0.2f),
                             thumbColor = progressColor,
                             wavelength = 30.dp,
-                            isPlaying = stablePlayerState.isPlaying,
+                            isPlaying = uiState.isPlaying,
                             semanticsLabel = "Playback position"
                         )
 
@@ -295,10 +295,10 @@ fun ExternalPlayerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp),
-                            isPlayingProvider = { stablePlayerState.isPlaying },
-                            onPrevious = playerViewModel::previousSong,
-                            onPlayPause = playerViewModel::playPause,
-                            onNext = playerViewModel::nextSong,
+                            isPlayingProvider = { uiState.isPlaying },
+                            onPrevious = viewModel::previousSong,
+                            onPlayPause = viewModel::playPause,
+                            onNext = viewModel::nextSong,
                             height = 76.dp,
                             pressAnimationSpec = controlSpatialSpec,
                             colorOtherButtons = skipContainer,

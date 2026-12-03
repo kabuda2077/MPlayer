@@ -643,8 +643,9 @@ class PlaybackDispatchStateHolder @Inject constructor(
 
         beginPreparingSong(effectiveStartSong)
             val startMediaItem = buildResolvedPlaybackMediaItem(
-                effectiveStartSong,
-                requestToken.requestId
+                song = effectiveStartSong,
+                playbackRequestId = requestToken.requestId,
+                playlistId = playlistId
             ) ?: return
 
             cb.updateUiState {
@@ -699,11 +700,14 @@ class PlaybackDispatchStateHolder @Inject constructor(
 
     suspend fun buildResolvedPlaybackMediaItem(
         song: Song,
-        playbackRequestId: String = PlaybackTrace.newRequestId()
+        playbackRequestId: String = PlaybackTrace.newRequestId(),
+        playlistId: String? = null
     ): MediaItem? {
-        val mediaItem = MediaItemBuilder.build(
-            PlaybackItem.fromCompatibleSong(song),
-            playbackRequestId
+        dualPlayerEngine.recordSongHint(song)
+        val mediaItem = buildPlaybackMediaItem(
+            song = song,
+            playlistId = playlistId,
+            playbackRequestId = playbackRequestId
         )
         val originalUri = mediaItem.localConfiguration?.uri ?: return mediaItem
         val requestId = PlaybackTrace.requestId(mediaItem)
@@ -806,6 +810,7 @@ class PlaybackDispatchStateHolder @Inject constructor(
         playlistId: String? = null,
         playbackRequestId: String = PlaybackTrace.newRequestId()
     ): MediaItem {
+        dualPlayerEngine.recordSongHint(song)
         val baseItem = MediaItemBuilder.build(
             PlaybackItem.fromCompatibleSong(song),
             playbackRequestId

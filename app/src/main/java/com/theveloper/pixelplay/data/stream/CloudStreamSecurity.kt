@@ -53,12 +53,14 @@ object CloudStreamSecurity {
         allowHttpWithoutHostAllowlist: Boolean = false
     ): Boolean {
         val httpUrl = url.toHttpUrlOrNull() ?: return false
-        val host = httpUrl.host.lowercase()
+        val host = httpUrl.host.lowercase().removePrefix("[").removeSuffix("]")
 
         if (host in FORBIDDEN_HOSTS) return false
-        if (host.endsWith(".local")) return false
-        if (isPrivateIpv4Literal(host)) return false
-        
+        if (host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home") || host.endsWith(".internal")) {
+            return false
+        }
+        if (isPrivateIpv4Literal(host) || isPrivateIpv6Literal(host)) return false
+
         if (httpUrl.username.isNotEmpty() || httpUrl.password.isNotEmpty()) return false
 
         val hostAllowed = hostMatchesAllowedSuffix(host, allowedHostSuffixes)
@@ -93,9 +95,25 @@ object CloudStreamSecurity {
         return first == 0 ||
             first == 10 ||
             first == 127 ||
+            (first == 100 && second in 64..127) ||
             (first == 169 && second == 254) ||
             (first == 172 && second in 16..31) ||
             (first == 192 && second == 168)
+    }
+
+    internal fun isPrivateIpv6Literal(host: String): Boolean {
+        if (!host.contains(':')) return false
+        if (host == "::" || host == "::1" || host == "0:0:0:0:0:0:0:0" || host == "0:0:0:0:0:0:0:1") return true
+        if (host.startsWith("::ffff:")) {
+            val mapped = host.removePrefix("::ffff:")
+            if (isPrivateIpv4Literal(mapped)) return true
+        }
+        if (host.startsWith("fe8") || host.startsWith("fe9") ||
+            host.startsWith("fea") || host.startsWith("feb")
+        ) {
+            return true
+        }
+        return host.startsWith("fc") || host.startsWith("fd")
     }
 
 }

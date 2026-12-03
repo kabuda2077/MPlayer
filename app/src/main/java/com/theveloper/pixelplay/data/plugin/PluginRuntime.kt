@@ -3,10 +3,12 @@ package com.theveloper.pixelplay.data.plugin
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.Base64
 import com.theveloper.pixelplay.BuildConfig
 import com.theveloper.pixelplay.data.database.PluginEntity
 import com.whl.quickjs.android.QuickJSLoader
+import com.whl.quickjs.wrapper.JSFunction
 import com.whl.quickjs.wrapper.QuickJSContext
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.URLDecoder
@@ -69,8 +71,11 @@ class PluginRuntime @Inject constructor(
     }
 
     private var jsContext: QuickJSContext? = null
+    private var nativeDispatchFn: JSFunction? = null
     private var key: String = ""
+    @Volatile
     private var initDeferred: CompletableDeferred<Unit>? = null
+    private val timerToken = Any()
 
     private val _state = MutableStateFlow(PluginRuntimeState())
     val state: StateFlow<PluginRuntimeState> = _state.asStateFlow()
@@ -93,9 +98,14 @@ class PluginRuntime @Inject constructor(
                 context.setConsole(PluginConsole())
                 createNativeBindings(context)
                 context.evaluate(readPreloadScript())
-                context.getGlobalObject()
-                    .getJSFunction("lx_setup")
-                    .call(key, plugin.id, plugin.name, plugin.description, plugin.version, plugin.author, plugin.homepage, plugin.script)
+                val global = context.getGlobalObject()
+                nativeDispatchFn = global.getJSFunction("__pixel_native__")
+                val setupFn = global.getJSFunction("lx_setup")
+                try {
+                    setupFn.call(key, plugin.id, plugin.name, plugin.description, plugin.version, plugin.author, plugin.homepage, plugin.script)
+                } finally {
+                    runCatching { setupFn.release() }
+                }
                 context.evaluate(plugin.script)
             }
             withTimeout(INIT_TIMEOUT_MS) { deferred.await() }
@@ -106,6 +116,8 @@ class PluginRuntime @Inject constructor(
             destroyContext(clearState = false)
             throw PluginResolveException.InitFailed(message)
         } catch (e: CancellationException) {
+            _state.update { it.copy(initializing = false, initialized = false) }
+            destroyContext(clearState = false)
             throw e
         } catch (e: Exception) {
             val message = e.message ?: "音源插件初始化失败"
@@ -211,11 +223,18 @@ class PluginRuntime @Inject constructor(
         global.setProperty("__pixel_native_set_timeout__") { args ->
             if (args.getOrNull(0) == key) {
                 val id = (args.getOrNull(1) as? Number)?.toInt() ?: 0
-                val timeout = (args.getOrNull(2) as? Number)?.toLong() ?: 0L
-                handler.postDelayed({
-                    runCatching { callJs("timeout", id) }
-                        .onFailure { addLog("error", "Timer callback failed: ${it.message}") }
-                }, timeout)
+                val timeout = ((args.getOrNull(2) as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
+                val expectedKey = key
+                handler.postAtTime(
+                    {
+                        if (key == expectedKey && jsContext != null) {
+                            runCatching { callJs("timeout", id) }
+                                .onFailure { addLog("error", "Timer callback failed: ${it.message}") }
+                        }
+                    },
+                    timerToken,
+                    SystemClock.uptimeMillis() + timeout
+                )
             }
             null
         }
@@ -225,6 +244,12 @@ class PluginRuntime @Inject constructor(
         }
         global.setProperty("__pixel_native_b64__") { args ->
             Base64.encodeToString((args.getOrNull(0) as? String).orEmpty().toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
+        }
+        global.setProperty("__pixel_native_bytes_to_b64__") { args ->
+            val raw = (args.getOrNull(0) as? String).orEmpty()
+            val array = org.json.JSONArray(raw)
+            val bytes = ByteArray(array.length()) { index -> (array.optInt(index) and 0xFF).toByte() }
+            Base64.encodeToString(bytes, Base64.NO_WRAP)
         }
         global.setProperty("__pixel_native_b64_to_bytes__") { args ->
             val bytes = Base64.decode((args.getOrNull(0) as? String).orEmpty(), Base64.NO_WRAP)
@@ -416,6 +441,8 @@ class PluginRuntime @Inject constructor(
 
     private fun callJs(action: String, data: Any? = null): Any? {
         val context = jsContext ?: throw IllegalStateException("QuickJS context is not ready")
+        val dispatchFn = nativeDispatchFn
+            ?: context.getGlobalObject().getJSFunction("__pixel_native__").also { nativeDispatchFn = it }
         val json = when (data) {
             null -> null
             is JSONObject -> data.toString()
@@ -424,9 +451,9 @@ class PluginRuntime @Inject constructor(
             else -> JSONObject.wrap(data)?.toString() ?: "null"
         }
         return if (json == null) {
-            context.getGlobalObject().getJSFunction("__pixel_native__").call(key, action)
+            dispatchFn.call(key, action)
         } else {
-            context.getGlobalObject().getJSFunction("__pixel_native__").call(key, action, json)
+            dispatchFn.call(key, action, json)
         }
     }
 
@@ -443,7 +470,10 @@ class PluginRuntime @Inject constructor(
 
     private fun destroyContext(clearState: Boolean) {
         cancelAllRequests()
+        handler.removeCallbacksAndMessages(timerToken)
         handler.post {
+            runCatching { nativeDispatchFn?.release() }
+            nativeDispatchFn = null
             runCatching { jsContext?.destroy() }
             jsContext = null
             initDeferred = null
@@ -453,7 +483,10 @@ class PluginRuntime @Inject constructor(
 
     private suspend fun destroyContextAndWait(clearState: Boolean) {
         cancelAllRequests()
+        handler.removeCallbacksAndMessages(timerToken)
         withContextOnJsThread {
+            runCatching { nativeDispatchFn?.release() }
+            nativeDispatchFn = null
             runCatching { jsContext?.destroy() }
             jsContext = null
             initDeferred = null

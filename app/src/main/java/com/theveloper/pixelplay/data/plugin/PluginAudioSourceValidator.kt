@@ -14,12 +14,15 @@ object PluginAudioSourceValidator {
     fun validate(result: PluginAudioResolveResult, now: Long = System.currentTimeMillis()): PluginAudioResolveResult {
         validateUrl(result.url)
         validateHeaders(result.headers)
-        val expireAt = result.expireAt
+        val expireAt = result.expireAt?.let(::normalizeEpochMillis)
         if (expireAt != null && expireAt <= now) {
             throw PluginResolveException.InvalidAudioSource("插件返回的音源已过期")
         }
         return result
     }
+
+    internal fun normalizeEpochMillis(value: Long): Long =
+        if (value in 1_000_000_000L..9_999_999_999L) value * 1_000L else value
 
     fun validateUrl(url: String) {
         if (url.isBlank() || url.length > MAX_URL_LENGTH) {
@@ -67,6 +70,7 @@ object PluginAudioSourceValidator {
         return first == 0 ||
             first == 10 ||
             first == 127 ||
+            (first == 100 && second in 64..127) ||
             (first == 169 && second == 254) ||
             (first == 172 && second in 16..31) ||
             (first == 192 && second == 168)
@@ -74,7 +78,11 @@ object PluginAudioSourceValidator {
 
     private fun isPrivateIpv6Literal(host: String): Boolean {
         if (!host.contains(':')) return false
-        if (host == "::1" || host == "0:0:0:0:0:0:0:1") return true
+        if (host == "::" || host == "::1" || host == "0:0:0:0:0:0:0:0" || host == "0:0:0:0:0:0:0:1") return true
+        if (host.startsWith("::ffff:")) {
+            val mapped = host.removePrefix("::ffff:")
+            if (isPrivateIpv4Literal(mapped)) return true
+        }
         if (host.startsWith("fe8") || host.startsWith("fe9") ||
             host.startsWith("fea") || host.startsWith("feb")
         ) {

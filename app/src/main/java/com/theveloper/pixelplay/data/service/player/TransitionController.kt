@@ -214,9 +214,6 @@ class TransitionController @Inject constructor(
                     return@collectLatest
                 }
 
-                Timber.tag("TransitionDebug").d("Preparing next track for overlap: %s", nextMediaItem.mediaId)
-                engine.prepareNext(transitionTarget)
-
                 // Wait for the player to report a valid duration.
                 var duration = player.duration
                 while ((duration == C.TIME_UNSET || duration <= 0) && isActive) {
@@ -243,56 +240,78 @@ class TransitionController @Inject constructor(
                     .coerceAtMost(maxFadeDuration)
 
                 val transitionPoint = duration - effectiveDuration
+                val nextUri = nextMediaItem.localConfiguration?.uri?.toString().orEmpty()
+                val isOnlineNext = com.theveloper.pixelplay.utils.MediaSourceClassifier.requiresPlaybackResolution(nextUri)
+                // For online tracks, defer preparing auxiliaryPlayer until 12s before transitionPoint
+                // so we don't buffer 10-50MB of Track N+1 at t=1.5s or risk URL expiration on long tracks.
+                val prepareLeadWindowMs = if (isOnlineNext) 12_000L else Long.MAX_VALUE
+                var preparedNext = false
+
+                suspend fun ensureNextPrepared() {
+                    if (preparedNext) return
+                    Timber.tag("TransitionDebug").d("Preparing next track for overlap: %s", nextMediaItem.mediaId)
+                    engine.prepareNext(transitionTarget)
+                    preparedNext = true
+                    if (engine.hasPreparedNext()) {
+                        engine.setPauseAtEndOfMediaItems(shouldPause = true)
+                    } else {
+                        Timber.tag("TransitionDebug").w("prepareNext failed; keeping auto-advance enabled.")
+                        engine.setPauseAtEndOfMediaItems(shouldPause = false)
+                    }
+                }
+
+                if (!isOnlineNext || (transitionPoint - player.currentPosition) <= prepareLeadWindowMs) {
+                    ensureNextPrepared()
+                }
 
                 Timber.tag("TransitionDebug").d(
                     "Scheduled %s at %d ms (SongDur: %d). Fade duration: %d ms",
                     settings.mode, transitionPoint, duration, effectiveDuration
                 )
 
-                // --- CRITICAL FIX: Enable Pause At End ---
-                // We want to control the transition manually, so we prevent auto-advance.
-                engine.setPauseAtEndOfMediaItems(shouldPause = true)
-                Timber.tag("TransitionDebug").d("Enabled pauseAtEndOfMediaItems to prevent auto-skip.")
-
                 if (transitionPoint <= player.currentPosition) {
+                    ensureNextPrepared()
                     val remaining = (duration - player.currentPosition).coerceAtLeast(0L)
-                    if (remaining > 0L) {
+                    if (remaining > 0L && engine.hasPreparedNext()) {
                         val adjustedDuration = remaining.coerceAtMost(effectiveDuration)
                         Timber.tag("TransitionDebug").w("Already past transition point! Triggering immediately.")
                         engine.performTransition(settings.copy(durationMs = adjustedDuration.toInt()))
                     } else {
-                        Timber.tag("TransitionDebug").w("Too close to end (%d ms left). Skipping to avoid glitch.", remaining)
+                        Timber.tag("TransitionDebug").w("Too close to end (%d ms left) or next not prepared. Skipping to avoid glitch.", remaining)
                         engine.cancelNext()
                         engine.setPauseAtEndOfMediaItems(shouldPause = false)
                     }
                     return@collectLatest
                 }
 
-                // Wait loop with adaptive sleep. 250ms near-end cadence still lands the crossfade
-                // within ±125ms of the target — imperceptible for a multi-second overlap, and 5×
-                // fewer wakeups in the last second of every track.
+                // Wait loop with adaptive sleep; avoid spinning CPU while paused.
                 while (player.currentPosition < transitionPoint && isActive) {
+                    if (!player.isPlaying) {
+                        delay(1000L)
+                        continue
+                    }
                     val remaining = transitionPoint - player.currentPosition
+                    if (!preparedNext && remaining <= prepareLeadWindowMs) {
+                        ensureNextPrepared()
+                    }
                     val sleep = when {
                         remaining > 5000 -> 1000L
                         remaining > 1000 -> 250L
                         else -> 50L
                     }.coerceAtMost(remaining).coerceAtLeast(1L)
-                    if (remaining < 2000 && remaining % 500 < 50) {
-                        Timber.tag("TransitionDebug").v("Countdown: %d ms to transition", remaining)
-                    }
                     delay(sleep)
                 }
 
                 // Final check to ensure the job wasn't cancelled while waiting.
                 if (isActive) {
+                    ensureNextPrepared()
                     val remaining = (duration - player.currentPosition).coerceAtLeast(0L)
-                    if (remaining > 0L) {
+                    if (remaining > 0L && engine.hasPreparedNext()) {
                         val adjustedDuration = remaining.coerceAtMost(effectiveDuration)
                         Timber.tag("TransitionDebug").d("FIRING TRANSITION NOW!")
                         engine.performTransition(settings.copy(durationMs = adjustedDuration.toInt()))
                     } else {
-                        Timber.tag("TransitionDebug").w("Too close to end (%d ms left). Skipping to avoid glitch.", remaining)
+                        Timber.tag("TransitionDebug").w("Too close to end (%d ms left) or next unavailable. Letting ExoPlayer advance.", remaining)
                         engine.cancelNext()
                         engine.setPauseAtEndOfMediaItems(shouldPause = false)
                     }

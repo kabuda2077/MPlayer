@@ -122,29 +122,28 @@ class AccountsViewModel @Inject constructor(
 
         viewModelScope.launch {
             syncingServices.update { it + service }
-            try {
+            val event = try {
                 when (service) {
                     ExternalServiceAccount.NETEASE -> {
                         withContext(Dispatchers.IO) {
                             neteaseRepository.syncAllPlaylistsAndSongs()
                         }.fold(
                             onSuccess = { summary ->
-                                _syncEvents.emit(
-                                    AccountsSyncEvent(
-                                        service = service,
-                                        success = true,
-                                        playlistCount = summary.playlistCount,
-                                        songCount = summary.syncedSongCount
-                                    )
+                                val allFailed = summary.playlistCount > 0 &&
+                                    summary.failedPlaylistCount >= summary.playlistCount
+                                AccountsSyncEvent(
+                                    service = service,
+                                    success = !allFailed,
+                                    playlistCount = summary.playlistCount,
+                                    songCount = summary.syncedSongCount,
+                                    errorMessage = if (allFailed) "部分或全部歌单同步失败" else null
                                 )
                             },
                             onFailure = { error ->
-                                _syncEvents.emit(
-                                    AccountsSyncEvent(
-                                        service = service,
-                                        success = false,
-                                        errorMessage = error.message
-                                    )
+                                AccountsSyncEvent(
+                                    service = service,
+                                    success = false,
+                                    errorMessage = error.message
                                 )
                             }
                         )
@@ -154,22 +153,21 @@ class AccountsViewModel @Inject constructor(
                             qqMusicRepository.syncAllPlaylistsAndSongs()
                         }.fold(
                             onSuccess = { summary ->
-                                _syncEvents.emit(
-                                    AccountsSyncEvent(
-                                        service = service,
-                                        success = true,
-                                        playlistCount = summary.playlistCount,
-                                        songCount = summary.syncedSongCount
-                                    )
+                                val allFailed = summary.playlistCount > 0 &&
+                                    summary.failedPlaylistCount >= summary.playlistCount
+                                AccountsSyncEvent(
+                                    service = service,
+                                    success = !allFailed,
+                                    playlistCount = summary.playlistCount,
+                                    songCount = summary.syncedSongCount,
+                                    errorMessage = if (allFailed) "部分或全部歌单同步失败" else null
                                 )
                             },
                             onFailure = { error ->
-                                _syncEvents.emit(
-                                    AccountsSyncEvent(
-                                        service = service,
-                                        success = false,
-                                        errorMessage = error.message
-                                    )
+                                AccountsSyncEvent(
+                                    service = service,
+                                    success = false,
+                                    errorMessage = error.message
                                 )
                             }
                         )
@@ -178,6 +176,7 @@ class AccountsViewModel @Inject constructor(
             } finally {
                 syncingServices.update { it - service }
             }
+            _syncEvents.emit(event)
         }
     }
 

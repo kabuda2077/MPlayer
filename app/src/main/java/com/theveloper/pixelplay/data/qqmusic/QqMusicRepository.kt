@@ -172,55 +172,52 @@ class QqMusicRepository @Inject constructor(
                 if (cookies.isEmpty()) {
                     throw IllegalStateException("No cookies captured")
                 }
-                prefs.edit().putString("qqmusic_cookies", cookieJson).apply()
+
+                // Validate in-memory first; only persist to prefs after verification succeeds.
                 api.setPersistedCookies(cookies)
-                if (!api.hasLogin()) {
-                    throw IllegalStateException("QQ Music login cookie not detected")
-                }
-
-                // Fetch user profile to get real nickname
-                var nickname = "QQ Music User"
                 try {
-                    // Try to get nickname from created playlists API
-                    val createdPlaylistsRaw = api.getUserCreatedPlaylists(start = 0, size = 1)
-                    Timber.d("QQ Music getUserCreatedPlaylists response: ${createdPlaylistsRaw.take(500)}")
-
-                    if (createdPlaylistsRaw.isNotBlank()) {
-                        val json = JSONObject(createdPlaylistsRaw)
-                        val code = json.optInt("code", -1)
-                        if (code == 0) {
-                            val data = json.optJSONObject("data")
-                            // The nickname is in "hostname" field
-                            val hostname = data?.optString("hostname")
-                            if (!hostname.isNullOrBlank()) {
-                                nickname = hostname
-                                Timber.d("QQ Music login: got nickname=$nickname")
-                            }
-                        }
+                    if (!api.hasLogin()) {
+                        throw IllegalStateException("QQ Music login cookie not detected")
                     }
+
+                    val createdPlaylistsRaw = api.getUserCreatedPlaylists(start = 0, size = 1)
+                    if (createdPlaylistsRaw.isBlank()) {
+                        throw IllegalStateException("Empty verification response from QQ Music")
+                    }
+                    val json = JSONObject(createdPlaylistsRaw)
+                    val code = json.optInt("code", -1)
+                    if (code != 0) {
+                        throw IllegalStateException("QQ Music login verification failed (code=$code)")
+                    }
+
+                    val data = json.optJSONObject("data")
+                    val hostname = data?.optString("hostname")?.takeIf { it.isNotBlank() }
+                    val nickname = hostname ?: "QQ Music User"
+                    val avatarUrl = api.getUserAvatarUrl()
+
+                    prefs.edit()
+                        .putString("qqmusic_cookies", cookieJson)
+                        .putString("qqmusic_nickname", nickname)
+                        .putString("qqmusic_avatar_url", avatarUrl)
+                        .apply()
+
+                    authInitialized = true
+                    _isLoggedInFlow.value = true
+                    nickname
                 } catch (e: Exception) {
-                    Timber.w(e, "Failed to fetch QQ Music user info, using default nickname")
+                    api.logout()
+                    throw e
                 }
-
-                val avatarUrl = api.getUserAvatarUrl()
-
-                prefs.edit()
-                    .putString("qqmusic_nickname", nickname)
-                    .putString("qqmusic_avatar_url", avatarUrl)
-                    .apply()
-
-                authInitialized = true
-                _isLoggedInFlow.value = true
-                nickname
             }
         }
     }
 
 
-    suspend fun logout() {
+    suspend fun logout() = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
         api.logout()
         prefs.edit().clear().apply()
-        
+        clearWebViewSessionQuietly()
+
         // Delete all QQ Music playlists from the database
         val playlistsToDelete = dao.getAllPlaylistsList()
         playlistsToDelete.forEach { playlist ->
@@ -228,9 +225,19 @@ class QqMusicRepository @Inject constructor(
             dao.deletePlaylist(playlist.id)
             deleteAppPlaylistForQqMusicPlaylist(playlist.id)
         }
-        
+
         cloudLibraryProjector.removeUnretainedQqMusicSongs()
         _isLoggedInFlow.value = false
+    }
+
+    private fun clearWebViewSessionQuietly() {
+        runCatching {
+            android.webkit.CookieManager.getInstance().apply {
+                removeAllCookies(null)
+                flush()
+            }
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        }
     }
 
     suspend fun deletePlaylistById(playlistId: Long) {
@@ -273,7 +280,10 @@ class QqMusicRepository @Inject constructor(
                         val root = JSONObject(raw)
                         val code = root.optInt("code", -1)
                         if (code != 0) {
-                            Timber.w("getUserCreatedPlaylists API error: code=$code")
+                            Timber.w("getUserCreatedPlaylists API error: code=$code page=$createdPage")
+                            if (createdPage == 0) {
+                                throw IllegalStateException("QQ Music created playlists API error (code=$code)")
+                            }
                             break
                         }
 
@@ -391,9 +401,13 @@ class QqMusicRepository @Inject constructor(
 
                 val entities = entitiesById.values.toList()
 
-                val localPlaylists = dao.getAllPlaylistsList()
-                val remoteIds = entities.map { it.id }.toSet()
-                val stalePlaylists = localPlaylists.filter { it.id !in remoteIds }
+                val stalePlaylists = if (syncType == PlaylistSyncType.ALL) {
+                    val localPlaylists = dao.getAllPlaylistsList()
+                    val remoteIds = entities.map { it.id }.toSet()
+                    localPlaylists.filter { it.id !in remoteIds }
+                } else {
+                    emptyList()
+                }
 
                 stalePlaylists.forEach { stale ->
                     dao.deleteSongsByPlaylist(stale.id)
@@ -402,17 +416,20 @@ class QqMusicRepository @Inject constructor(
                 }
 
                 entities.forEach { dao.insertPlaylist(it) }
-                
+
                 if (stalePlaylists.isNotEmpty()) {
                     syncUnifiedLibrarySongsFromQqMusic()
                 }
-                
+
                 entities
             }
         }
     }
 
-    suspend fun syncPlaylistSongs(playlistId: Long): Result<Int> {
+    suspend fun syncPlaylistSongs(
+        playlistId: Long,
+        syncUnifiedLibrary: Boolean = true
+    ): Result<Int> {
         return withContext(Dispatchers.IO) {
             runCatching {
                 val entitiesById = LinkedHashMap<String, QqMusicSongEntity>()
@@ -433,14 +450,13 @@ class QqMusicRepository @Inject constructor(
                         throw Exception("API error code=$code")
                     }
 
-                    val cdlist = root.optJSONArray("cdlist") ?: throw Exception("No cdlist")
-                    val firstCd = cdlist.optJSONObject(0) ?: throw Exception("Empty cdlist")
-                    val songlist = firstCd.optJSONArray("songlist") ?: break
+                    val (songlist, totalSongs) = extractPlaylistSongsPage(root)
+                        ?: throw Exception("Unexpected QQ playlist detail schema")
                     val fetchedCount = songlist.length()
                     if (fetchedCount == 0) break
 
-                    if (expectedSongCount < 0) {
-                        expectedSongCount = firstCd.optInt("songnum", firstCd.optInt("total_song_num", -1))
+                    if (expectedSongCount < 0 && totalSongs > 0) {
+                        expectedSongCount = totalSongs
                     }
 
                     var newInPage = 0
@@ -479,13 +495,13 @@ class QqMusicRepository @Inject constructor(
                 dao.deleteSongsByPlaylist(playlistId)
                 dao.insertSongs(entities)
 
-                // Update app playlist
                 val playlistName = entities.firstOrNull()?.let { "QQ Music Playlist" } ?: "Playlist $playlistId"
-                // Ideally we should get the actual name from the list, but for now we search
                 val name = dao.getAllPlaylistsList().find { it.id == playlistId }?.name ?: playlistName
                 updateAppPlaylistForQqMusicPlaylist(playlistId, name, entities)
 
-                syncUnifiedLibrarySongsFromQqMusic()
+                if (syncUnifiedLibrary) {
+                    syncUnifiedLibrarySongsFromQqMusic()
+                }
 
                 Timber.d("Synced ${entities.size} songs for QQ Music playlist $playlistId")
                 entities.size
@@ -496,7 +512,7 @@ class QqMusicRepository @Inject constructor(
     suspend fun syncAllPlaylistsAndSongs(syncType: PlaylistSyncType = PlaylistSyncType.ALL): Result<BulkSyncResult> {
         return withContext(Dispatchers.IO) {
             runCatching {
-                val playlistResult = syncUserPlaylists(syncType).getOrElse { return@runCatching BulkSyncResult(0, 0, 0) }
+                val playlistResult = syncUserPlaylists(syncType).getOrThrow()
                 if (playlistResult.isEmpty()) {
                     return@runCatching BulkSyncResult(0, 0, 0)
                 }
@@ -505,7 +521,7 @@ class QqMusicRepository @Inject constructor(
                 var failedPlaylistCount = 0
 
                 playlistResult.forEach { playlist ->
-                    val songSyncResult = syncPlaylistSongs(playlist.id)
+                    val songSyncResult = syncPlaylistSongs(playlist.id, syncUnifiedLibrary = false)
                     songSyncResult.fold(
                         onSuccess = { count -> syncedSongCount += count },
                         onFailure = {
@@ -584,24 +600,30 @@ class QqMusicRepository @Inject constructor(
     }
 
     /**
-     * Decode Base64-encoded string if it looks like Base64.
-     * QQ Music FCG endpoints return some fields as Base64 after Zlib decompression.
+     * Decode Base64-encoded string only when it is unambiguously Base64-encoded UTF-8
+     * (never corrupting plain English/ASCII titles like "Love", "Coldplay", or "1989").
      */
-    private fun decodeBase64IfNeeded(input: String): String {
-        if (input.isBlank()) return input
-        // Check if it looks like Base64: only contains A-Za-z0-9+/= and no Chinese/special chars
-        val base64Pattern = Regex("^[A-Za-z0-9+/=]+$")
-        if (!base64Pattern.matches(input)) return input
-        // Must be at least 4 chars and valid length for Base64
-        if (input.length < 4) return input
-        return try {
-            val decoded = Base64.decode(input, Base64.DEFAULT)
-            val result = String(decoded, Charsets.UTF_8)
-            // Verify the decoded result contains actual readable text
-            if (result.isNotBlank() && !result.contains('\u0000')) result else input
-        } catch (_: Exception) {
-            input
+    internal fun decodeBase64IfNeeded(input: String): String =
+        decodeQqFieldBase64IfNeeded(input)
+
+    private fun extractPlaylistSongsPage(root: JSONObject): Pair<org.json.JSONArray, Int>? {
+        // Primary musicu.fcg RPC envelope: { code: 0, request: { code: 0, data: { songlist: [...], dirinfo: { songnum: N } } } }
+        val requestObj = root.optJSONObject("request")
+        val requestData = requestObj?.optJSONObject("data")
+        val rpcSongList = requestData?.optJSONArray("songlist")
+        if (rpcSongList != null) {
+            val dirInfo = requestData.optJSONObject("dirinfo")
+            val total = dirInfo?.optInt("songnum", dirInfo.optInt("total_song_num", -1))
+                ?: requestData.optInt("total_song_num", -1)
+            return rpcSongList to total
         }
+
+        // Legacy fcg-bin envelope: { code: 0, cdlist: [{ songlist: [...], songnum: N }] }
+        val cdlist = root.optJSONArray("cdlist") ?: return null
+        val firstCd = cdlist.optJSONObject(0) ?: return null
+        val legacySongList = firstCd.optJSONArray("songlist") ?: return null
+        val total = firstCd.optInt("songnum", firstCd.optInt("total_song_num", -1))
+        return legacySongList to total
     }
 
     private fun jsonToMap(json: String): Map<String, String> =
@@ -669,4 +691,38 @@ class QqMusicRepository @Inject constructor(
             Timber.w(e, "Failed to delete app playlist for QQ Music playlist $qqPlaylistId")
         }
     }
+}
+
+private val QQ_STRICT_BASE64_REGEX = Regex("^[A-Za-z0-9+/]+={0,2}$")
+
+internal fun decodeQqFieldBase64IfNeeded(input: String): String {
+    if (input.length < 4 || input.length % 4 != 0) return input
+    if (!QQ_STRICT_BASE64_REGEX.matches(input)) return input
+
+    val hasBase64Hint = input.endsWith('=') || input.contains('+') || input.contains('/')
+    val decodedBytes = try {
+        java.util.Base64.getDecoder().decode(input)
+    } catch (_: Exception) {
+        return input
+    }
+    if (decodedBytes.isEmpty()) return input
+
+    val decodedText = try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(decodedBytes))
+            .toString()
+    } catch (_: Exception) {
+        return input
+    }
+
+    if (decodedText.isBlank()) return input
+    if (decodedText.any { ch -> ch.isISOControl() && ch != '\t' && ch != '\n' && ch != '\r' }) {
+        return input
+    }
+    val hasNonAscii = decodedText.any { it.code > 0x7F }
+    // Plain ASCII words like "Love", "Coldplay", "1989", "HOME" decode to garbage or ASCII;
+    // only accept decoded output if it produces genuine non-ASCII UTF-8 text or had explicit Base64 punctuation/padding.
+    return if (hasNonAscii || hasBase64Hint) decodedText else input
 }

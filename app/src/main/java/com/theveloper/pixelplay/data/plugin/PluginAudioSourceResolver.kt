@@ -14,8 +14,10 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 @Singleton
@@ -43,8 +45,9 @@ class PluginAudioSourceResolver @Inject constructor(
         platformSongId: String,
         requestedQuality: PluginQuality? = null,
         songHint: Song? = null,
-        traceContext: PlaybackTraceContext? = null
-    ): ResolvedStream {
+        traceContext: PlaybackTraceContext? = null,
+        skipStreamVerification: Boolean = false
+    ): ResolvedStream = withContext(Dispatchers.IO) {
         val plugin = pluginRepository.ensureEnabledPluginLoaded()
         val state = pluginRepository.runtimeState.value
         if (!state.initialized) throw PluginResolveException.InitFailed(state.errorMessage)
@@ -73,6 +76,13 @@ class PluginAudioSourceResolver @Inject constructor(
             val targetSource = attempt.targetSource
             val quality = attempt.quality
             val targetPreferredQuality = attempt.targetPreferredQuality
+            // Short-circuit once we already hold a verified stream at least as good as this tier.
+            bestLowerQualityStream?.let { best ->
+                if (qualityRank(best.quality) >= quality.rank) {
+                    recentFailures.remove(failureKey)
+                    return@withContext best
+                }
+            }
             if (!state.capabilities.supports(targetSource)) {
                 logDebug(
                     "Plugin source skipped unsupported source=${targetSource.lxSource} " +
@@ -129,7 +139,9 @@ class PluginAudioSourceResolver @Inject constructor(
                         info = info,
                         candidate = candidate
                     )
-                    streamVerifier.verify(stream)
+                    if (!skipStreamVerification) {
+                        streamVerifier.verify(stream)
+                    }
                     logAttempt(
                         stage = "plugin_verified",
                         traceContext = traceContext,
@@ -141,7 +153,7 @@ class PluginAudioSourceResolver @Inject constructor(
                     val effectiveQuality = PluginQuality.fromAlias(stream.quality) ?: quality
                     if (effectiveQuality.rank >= quality.rank) {
                         recentFailures.remove(failureKey)
-                        return stream
+                        return@withContext stream
                     }
                     bestLowerQualityStream = pickBetterStream(bestLowerQualityStream, stream)
                     logDebug(
@@ -176,10 +188,11 @@ class PluginAudioSourceResolver @Inject constructor(
 
         bestLowerQualityStream?.let {
             recentFailures.remove(failureKey)
-            return it
+            return@withContext it
         }
 
         val failure = lastFailure ?: PluginResolveException.UnsupportedQuality()
+        pruneExpiredFailuresIfNeeded()
         recentFailures[failureKey] = CachedFailure(failure, System.currentTimeMillis())
         throw failure
     }
@@ -188,14 +201,28 @@ class PluginAudioSourceResolver @Inject constructor(
         pluginRepository.cancelPendingRequests()
     }
 
+    fun clearFailureCache(source: PluginSource, platformSongId: String) {
+        val marker = ":${source.lxSource}:$platformSongId:"
+        recentFailures.keys.removeIf { it.contains(marker) }
+    }
+
+    fun clearAllFailureCaches() {
+        recentFailures.clear()
+    }
+
     fun cacheKey(
         source: PluginSource,
         platformSongId: String,
         requestedQuality: PluginQuality? = null
     ): String {
-        val pluginId = pluginRepository.runtimeState.value.pluginId ?: "none"
         val quality = requestedQuality ?: preferredQualityFor(source)
-        return "$pluginId:${source.lxSource}:$platformSongId:${quality.lxQuality}"
+        return "${source.lxSource}:$platformSongId:${quality.lxQuality}"
+    }
+
+    private fun pruneExpiredFailuresIfNeeded() {
+        if (recentFailures.size < 64) return
+        val now = System.currentTimeMillis()
+        recentFailures.entries.removeIf { now - it.value.timestampMs >= FAILURE_CACHE_MS }
     }
 
     private fun preferredQualityFor(source: PluginSource): PluginQuality =

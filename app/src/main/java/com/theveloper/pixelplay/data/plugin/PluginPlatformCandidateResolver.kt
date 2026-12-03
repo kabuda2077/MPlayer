@@ -9,6 +9,9 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -31,17 +34,29 @@ class PluginPlatformCandidateResolver @Inject constructor(
             cache[cacheKey]?.let { return it }
         }
 
-        val candidates = runCatching {
-            when (source) {
-                PluginSource.NETEASE -> searchNetease(song)
-                PluginSource.QQ_MUSIC -> searchQq(song)
-                PluginSource.KUGOU -> searchKugou(song)
-            }
-        }.onFailure { throwable ->
+        val searchResult = try {
+            Result.success(
+                withContext(Dispatchers.IO) {
+                    when (source) {
+                        PluginSource.NETEASE -> searchNetease(song)
+                        PluginSource.QQ_MUSIC -> searchQq(song)
+                        PluginSource.KUGOU -> searchKugou(song)
+                    }
+                }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (throwable: Throwable) {
             Timber.w(throwable, "Plugin candidate search failed source=%s title=%s", source.lxSource, song.title)
-        }.getOrDefault(emptyList())
+            Result.failure(throwable)
+        }
 
-        val unique = uniqueCandidates(candidates)
+        if (searchResult.isFailure) {
+            // Do not poison the LRU cache with an empty list on transient network/runtime errors.
+            return emptyList()
+        }
+
+        val unique = uniqueCandidates(searchResult.getOrDefault(emptyList()))
         synchronized(cache) {
             cache[cacheKey] = unique
         }

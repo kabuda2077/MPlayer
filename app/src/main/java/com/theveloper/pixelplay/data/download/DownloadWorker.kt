@@ -78,9 +78,21 @@ class DownloadWorker @AssistedInject constructor(
                 )
                 setProgress(workDataOf(KEY_PROGRESS to 0))
 
-                val cachedAudio = onlineAudioCacheManager.get(
-                    pluginResolver.cacheKey(target.source, target.platformSongId)
-                )
+                val cacheKey = pluginResolver.cacheKey(target.source, target.platformSongId)
+                val cachedCopy = if (onlineAudioCacheManager.isFullyCached(cacheKey)) {
+                    val (cachedMime, _) = onlineAudioCacheManager.getCachedMetadata(cacheKey)
+                    val normalizedMime = publicStore.normalizeMimeType(cachedMime, null)
+                    val ext = publicStore.extensionForMimeType(normalizedMime)
+                    val tempFile = File.createTempFile(
+                        "mplayer_download_",
+                        ".$ext",
+                        applicationContext.cacheDir
+                    )
+                    tempDownloadFile = tempFile
+                    onlineAudioCacheManager.copyFullyCachedToFile(cacheKey, tempFile)
+                } else {
+                    null
+                }
 
                 val actualSize: Long
                 val responseMimeType: String
@@ -88,20 +100,12 @@ class DownloadWorker @AssistedInject constructor(
                 val actualQuality: String?
                 val actualSource: String
 
-                if (cachedAudio != null) {
-                    responseMimeType = publicStore.normalizeMimeType(cachedAudio.mimeType, null)
-                    streamFallbackMimeType = cachedAudio.mimeType
-                    actualQuality = cachedAudio.quality
+                if (cachedCopy != null && tempDownloadFile != null) {
+                    responseMimeType = publicStore.normalizeMimeType(cachedCopy.mimeType, null)
+                    streamFallbackMimeType = cachedCopy.mimeType
+                    actualQuality = cachedCopy.quality
                     actualSource = "cache"
-                    val extension = publicStore.extensionForMimeType(responseMimeType)
-                    val tempFile = File.createTempFile(
-                        "mplayer_download_",
-                        ".$extension",
-                        applicationContext.cacheDir
-                    )
-                    tempDownloadFile = tempFile
-                    cachedAudio.file.copyTo(tempFile, overwrite = true)
-                    actualSize = tempFile.length()
+                    actualSize = cachedCopy.sizeBytes
                     downloadDao.updateProgress(
                         contentUri = contentUri,
                         progress = 0.99f,
@@ -113,7 +117,8 @@ class DownloadWorker @AssistedInject constructor(
                     val stream = pluginResolver.resolve(
                         source = target.source,
                         platformSongId = target.platformSongId,
-                        traceContext = traceContext
+                        traceContext = traceContext,
+                        skipStreamVerification = true
                     )
                     if (!CloudStreamSecurity.isSafeRemoteStreamUrl(
                             url = stream.url,

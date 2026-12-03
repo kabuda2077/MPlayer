@@ -74,17 +74,14 @@ class QqMusicApiService @Inject constructor(
                 }
             }
         })
-        .addInterceptor(com.theveloper.pixelplay.data.remote.qqmusic.QQMusicEncryptInterceptor(
-            com.theveloper.pixelplay.data.remote.qqmusic.QQSignGenerator(context)
-        ))
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
     fun hasLogin(): Boolean {
-        return !persistedCookies["uin"].isNullOrBlank() ||
-            !persistedCookies["qqmusic_key"].isNullOrBlank() ||
+        val hasKey = !persistedCookies["qqmusic_key"].isNullOrBlank() ||
             !persistedCookies["qm_keyst"].isNullOrBlank()
+        return hasKey && !persistedCookies["uin"].isNullOrBlank()
     }
 
     fun setPersistedCookies(cookies: Map<String, String>) {
@@ -95,6 +92,7 @@ class QqMusicApiService @Inject constructor(
             seedCookieJarLocked("u6.y.qq.com")
             seedCookieJarLocked("u.y.qq.com")
             seedCookieJarLocked("c.y.qq.com")
+            seedCookieJarLocked("c6.y.qq.com")
         }
     }
 

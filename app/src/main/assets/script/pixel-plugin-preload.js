@@ -88,7 +88,7 @@ globalThis.lx_setup = function(key, id, name, description, version, author, home
       const bytes = Array.from(buf)
       switch (format) {
         case 'hex': return bytes.reduce((str, byte) => str + byte.toString(16).padStart(2, '0'), '')
-        case 'base64': return nativeB64(bytesToString(bytes))
+        case 'base64': return globalThis.__pixel_native_bytes_to_b64__(JSON.stringify(bytes))
         case 'binary': return bytes
         case 'utf8':
         case 'utf-8':
@@ -98,7 +98,9 @@ globalThis.lx_setup = function(key, id, name, description, version, author, home
   }
   const dataToBase64 = (value) => {
     if (typeof value === 'string') return nativeB64(value)
-    if (Array.isArray(value) || ArrayBuffer.isView(value)) return nativeB64(buffer.bufToString(value, 'utf8'))
+    if (Array.isArray(value) || ArrayBuffer.isView(value)) {
+      return globalThis.__pixel_native_bytes_to_b64__(JSON.stringify(Array.from(value)))
+    }
     throw new Error('Unsupported crypto input')
   }
 

@@ -14,7 +14,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import dagger.hilt.android.AndroidEntryPoint
-import com.theveloper.pixelplay.presentation.viewmodel.PlayerViewModel
+import com.theveloper.pixelplay.presentation.viewmodel.ExternalPlayerViewModel
 import com.theveloper.pixelplay.presentation.components.external.ExternalPlayerOverlay
 import com.theveloper.pixelplay.ui.theme.PixelPlayTheme
 import android.content.Intent.EXTRA_STREAM
@@ -27,7 +27,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class ExternalPlayerActivity : ComponentActivity() {
 
-    private val playerViewModel: PlayerViewModel by viewModels()
+    private val externalPlayerViewModel: ExternalPlayerViewModel by viewModels()
     @Inject
     lateinit var themePreferencesRepository: ThemePreferencesRepository
 
@@ -54,7 +54,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             }
             PixelPlayTheme(darkTheme = useDarkTheme) {
                 ExternalPlayerOverlay(
-                    playerViewModel = playerViewModel,
+                    viewModel = externalPlayerViewModel,
                     onDismiss = { finish() },
                     onOpenFullPlayer = { openFullPlayer() }
                 )
@@ -76,7 +76,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             intent.action == Intent.ACTION_VIEW && intent.data != null -> {
                 intent.data?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    externalPlayerViewModel.playExternalUri(uri)
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -84,7 +84,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             intent.action == Intent.ACTION_SEND && intent.type?.startsWith("audio/") == true -> {
                 resolveStreamUri(intent)?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    externalPlayerViewModel.playExternalUri(uri)
                 }
                 clearExternalIntentPayload(intent)
             }

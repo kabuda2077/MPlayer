@@ -478,6 +478,17 @@ object AppModule {
                 }
                 chain.proceed(requestWithUserAgent)
             }
+            .addNetworkInterceptor { chain ->
+                val targetUrl = chain.request().url.toString()
+                if (!com.theveloper.pixelplay.data.stream.CloudStreamSecurity.isSafeRemoteStreamUrl(
+                        url = targetUrl,
+                        allowHttpWithoutHostAllowlist = true
+                    )
+                ) {
+                    throw java.io.IOException("Blocked unsafe network target: ${chain.request().url.host}")
+                }
+                chain.proceed(chain.request())
+            }
             .addInterceptor(loggingInterceptor)
             .build()
     }

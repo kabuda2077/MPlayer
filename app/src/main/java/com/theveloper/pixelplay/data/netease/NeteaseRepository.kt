@@ -190,43 +190,43 @@ class NeteaseRepository @Inject constructor(
                     return@withContext Result.failure(Exception("MUSIC_U cookie not found"))
                 }
 
-                // Persist cookies
-                prefs.edit().putString("netease_cookies", cookieJson).apply()
-
-                // Initialize API client with cookies
+                // Validate in-memory first; only persist after server verification succeeds.
                 api.setPersistedCookies(cookies)
 
-                // Fetch user info
                 val userAccountRaw = api.getCurrentUserAccount()
                 val root = JSONObject(userAccountRaw)
                 val code = root.optInt("code", -1)
                 val profile = root.optJSONObject("profile")
 
-                if (profile != null) {
+                if (code == 200 && profile != null) {
                     val uid = profile.optLong("userId")
                     val nickname = profile.optString("nickname", "User")
                     val avatarUrl = profile.optString("avatarUrl", "")
                     Timber.d("loginWithCookies: login successful")
 
+                    prefs.edit().putString("netease_cookies", cookieJson).apply()
                     saveUserInfo(uid, nickname, avatarUrl)
                     authInitialized = true
                     _isLoggedInFlow.value = true
                     Result.success(nickname)
                 } else {
+                    api.logout()
                     Timber.w("loginWithCookies: No profile in response (code=$code)")
                     Result.failure(Exception("Failed to fetch user profile (code=$code)"))
                 }
             } catch (e: Exception) {
+                api.logout()
                 Timber.e(e, "loginWithCookies: failed")
                 Result.failure(e)
             }
         }
     }
 
-    suspend fun logout() {
+    suspend fun logout() = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
         api.logout()
         clearLoginState()
-        
+        clearWebViewSessionQuietly()
+
         // Delete all Netease playlists from the database
         val neteasePlaylistsToDelete = dao.getAllPlaylistsList()
         neteasePlaylistsToDelete.forEach { playlist ->
@@ -234,9 +234,19 @@ class NeteaseRepository @Inject constructor(
             dao.deletePlaylist(playlist.id)
             deleteAppPlaylistForNeteasePlaylist(playlist.id)
         }
-        
+
         cloudLibraryProjector.removeUnretainedNeteaseSongs()
         _isLoggedInFlow.value = false
+    }
+
+    private fun clearWebViewSessionQuietly() {
+        runCatching {
+            android.webkit.CookieManager.getInstance().apply {
+                removeAllCookies(null)
+                flush()
+            }
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        }
     }
 
     private fun saveUserInfo(userId: Long, nickname: String, avatarUrl: String?) {

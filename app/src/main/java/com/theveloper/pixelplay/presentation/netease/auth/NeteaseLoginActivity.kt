@@ -528,13 +528,15 @@ private fun NeteaseWebView(
             WebView(ctx).apply {
                 val loadFailedMessage = ctx.getString(R.string.auth_webview_failed_error)
                 val cookieManager = CookieManager.getInstance()
+                cookieManager.removeAllCookies(null)
+                cookieManager.flush()
                 cookieManager.setAcceptCookie(true)
                 cookieManager.setAcceptThirdPartyCookies(this, true)
 
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
-                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     userAgentString = NeteaseLoginActivity.DESKTOP_UA
                     useWideViewPort = true
                     loadWithOverviewMode = true
@@ -562,7 +564,16 @@ private fun NeteaseWebView(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean {
-                        return false
+                        val url = request?.url ?: return true
+                        val scheme = url.scheme?.lowercase()
+                        if (scheme != "https") return true
+                        val host = url.host?.lowercase().orEmpty()
+                        val allowed = host == "163.com" || host.endsWith(".163.com") ||
+                            host == "126.net" || host.endsWith(".126.net") ||
+                            host == "netease.com" || host.endsWith(".netease.com") ||
+                            host == "qq.com" || host.endsWith(".qq.com") ||
+                            host == "weibo.com" || host.endsWith(".weibo.com")
+                        return !allowed
                     }
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {

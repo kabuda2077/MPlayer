@@ -34,9 +34,9 @@ class DownloadRepository @Inject constructor(
     fun observeDownload(contentUriString: String): Flow<DownloadEntity?> =
         downloadDao.observeByContentUri(contentUriString)
 
-    suspend fun getCompletedAudio(contentUriString: String): DownloadedAudioFile? {
-        val entity = downloadDao.getCompletedByContentUri(contentUriString) ?: return null
-        return publicStore.completedAudio(entity) ?: run {
+    suspend fun getCompletedAudio(contentUriString: String): DownloadedAudioFile? = withContext(Dispatchers.IO) {
+        val entity = downloadDao.getCompletedByContentUri(contentUriString) ?: return@withContext null
+        publicStore.completedAudio(entity) ?: run {
             downloadDao.deleteByContentUri(contentUriString)
             null
         }

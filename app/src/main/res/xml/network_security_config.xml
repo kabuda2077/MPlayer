@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!--
+        Third-party audio-source plugins occasionally return HTTP-only CDN stream URLs.
+        App-owned account, login, and core API domains are explicitly locked to HTTPS below,
+        and OkHttp's network interceptor blocks redirects to loopback/private networks.
+    -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">163.com</domain>
+        <domain includeSubdomains="true">126.net</domain>
+        <domain includeSubdomains="true">qq.com</domain>
     </domain-config>
 </network-security-config>

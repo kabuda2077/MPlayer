@@ -554,7 +554,8 @@ class DualPlayerEngine @Inject constructor(
                         timeSinceTransitionMs < POST_TRANSITION_OFFLOAD_GUARD_MS
                     val isPostMediaItemTransition = lastMediaItemTransitionAtMs > 0L &&
                         timeSinceMediaItemTransitionMs < 2_000L
-                    if (shouldDisableAudioOffloadOnEarlyBuffering(
+                    if (isLikelyLocalMedia(playerA.currentMediaItem) &&
+                        shouldDisableAudioOffloadOnEarlyBuffering(
                             audioOffloadEnabled = audioOffloadEnabled,
                             transitionRunning = transitionRunning,
                             lastPlayingAtMs = lastPlayingAtMs,
@@ -1051,8 +1052,7 @@ class DualPlayerEngine @Inject constructor(
             context = context,
             okHttpClient = okHttpClient,
             sourceResolver = playbackSourceResolver,
-            onlineAudioCacheManager = onlineAudioCacheManager,
-            playbackWorkBudget = playbackWorkBudget
+            onlineAudioCacheManager = onlineAudioCacheManager
         )
         val extractorsFactory = DefaultExtractorsFactory()
             // FLAG_WORKAROUND_IGNORE_EDIT_LISTS intentionally removed: it breaks Opus files
@@ -1131,6 +1131,10 @@ class DualPlayerEngine @Inject constructor(
         }
         hiFiModeEnabled = enabled
         rebuildPlayersPreservingMasterState("Hi-Fi mode set to $enabled")
+    }
+
+    fun recordSongHint(song: com.theveloper.pixelplay.data.model.Song) {
+        playbackSourceResolver.recordSongHint(song)
     }
 
     suspend fun warmPlaybackSource(
@@ -1242,6 +1246,8 @@ class DualPlayerEngine @Inject constructor(
         }
     }
 
+    fun hasPreparedNext(): Boolean = playerB?.let { it.mediaItemCount > 0 } == true
+
     fun cancelNext() {
         playbackPrefetchController.cancel(PlaybackWorkSlot.ADJACENT_SOURCE_RESOLUTION)
         playbackPrefetchController.cancel(PlaybackWorkSlot.AUXILIARY_PLAYER)
@@ -1331,6 +1337,12 @@ class DualPlayerEngine @Inject constructor(
         val startedAtMs = SystemClock.elapsedRealtime()
 
         while (true) {
+            if (!outgoingPlayer.playWhenReady && !incomingPlayer.playWhenReady) {
+                incomingPlayer.pause()
+                outgoingPlayer.volume = outgoingStartVolume
+                setPauseAtEndOfMediaItems(false)
+                return
+            }
             val elapsed = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtMost(duration)
             val progress = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
             val volIn = envelope(progress, settings.curveIn)

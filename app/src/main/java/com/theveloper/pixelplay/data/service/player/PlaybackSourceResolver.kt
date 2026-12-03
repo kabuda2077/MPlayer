@@ -13,17 +13,21 @@ import com.theveloper.pixelplay.data.stream.ResolvedStream
 import com.theveloper.pixelplay.utils.MediaSourceClassifier
 import com.theveloper.pixelplay.utils.PlaybackTrace
 import com.theveloper.pixelplay.utils.PlaybackTraceContext
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 data class PlaybackSourceRequest(
     val uri: Uri,
     val song: Song? = null,
-    val traceContext: PlaybackTraceContext? = null
+    val traceContext: PlaybackTraceContext? = null,
+    val forceRemote: Boolean = false
 )
 
 data class PlaybackSourceResolution(
@@ -38,7 +42,7 @@ data class PlaybackSourceResolution(
     val cacheHit: Boolean
 ) {
     val isResolved: Boolean
-        get() = !MediaSourceClassifier.requiresPlaybackResolution(resolvedUri.toString())
+        get() = cacheHit || !MediaSourceClassifier.requiresPlaybackResolution(resolvedUri.toString())
 }
 
 /** Stable playback boundary for custom online media URIs. */
@@ -46,6 +50,9 @@ interface PlaybackSourceGateway {
     suspend fun resolve(request: PlaybackSourceRequest): PlaybackSourceResolution
     fun canonicalize(uri: Uri): Uri
     fun invalidate(uri: Uri): Boolean
+    suspend fun checkDownloadedUri(uri: Uri): Uri? = null
+    fun cacheKeyFor(uri: Uri): String? = null
+    fun recordSongHint(song: Song) = Unit
 }
 
 /**
@@ -91,93 +98,122 @@ class PlaybackSourceResolver @Inject constructor(
     private val resolvedStreams = ConcurrentHashMap<String, CachedResolvedStream>()
     private val resolveLocks = ConcurrentHashMap<String, Mutex>()
     private val canonicalToResolvedCacheKey = ConcurrentHashMap<String, String>()
+    private val songHints = object : LinkedHashMap<String, Song>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Song>?): Boolean =
+            size > MAX_SONG_HINT_ENTRIES
+    }
 
-    override suspend fun resolve(request: PlaybackSourceRequest): PlaybackSourceResolution {
-        val canonicalUri = canonicalize(request.uri)
-        val canonicalString = canonicalUri.toString()
-        val source = MediaSourceClassifier.pluginSource(canonicalString)
-            ?: return unresolved(request, canonicalUri)
-        val platformSongId = MediaSourceClassifier.idPart(canonicalString, source)
-            ?.takeIf { validatePlatformId(source, it) }
-            ?: return unresolved(request, canonicalUri)
+    override fun recordSongHint(song: Song) {
+        val raw = song.contentUriString
+        if (raw.isBlank()) return
+        val canonical = canonicalize(Uri.parse(raw)).toString()
+        if (!MediaSourceClassifier.requiresPlaybackResolution(canonical)) return
+        synchronized(songHints) {
+            songHints[canonical] = song
+        }
+    }
 
+    override suspend fun checkDownloadedUri(uri: Uri): Uri? = withContext(Dispatchers.IO) {
+        val canonicalString = canonicalize(uri).toString()
         downloadRepository.getCompletedAudio(canonicalString)?.publicUri
             ?.takeIf { it.isNotBlank() }
             ?.let(Uri::parse)
-            ?.let { downloadedUri ->
-                logResolution("download_hit", request, canonicalUri, downloadedUri)
-                return PlaybackSourceResolution(
+    }
+
+    override fun cacheKeyFor(uri: Uri): String? {
+        val canonicalString = canonicalize(uri).toString()
+        val source = MediaSourceClassifier.pluginSource(canonicalString) ?: return null
+        val platformSongId = MediaSourceClassifier.idPart(canonicalString, source)
+            ?.takeIf { validatePlatformId(source, it) }
+            ?: return null
+        return pluginResolver.cacheKey(source, platformSongId)
+    }
+
+    override suspend fun resolve(request: PlaybackSourceRequest): PlaybackSourceResolution =
+        withContext(Dispatchers.IO) {
+            val canonicalUri = canonicalize(request.uri)
+            val canonicalString = canonicalUri.toString()
+            request.song?.let { song ->
+                synchronized(songHints) {
+                    songHints[canonicalString] = song
+                }
+            }
+            val effectiveSong = request.song ?: synchronized(songHints) { songHints[canonicalString] }
+
+            val source = MediaSourceClassifier.pluginSource(canonicalString)
+                ?: return@withContext unresolved(request, canonicalUri)
+            val platformSongId = MediaSourceClassifier.idPart(canonicalString, source)
+                ?.takeIf { validatePlatformId(source, it) }
+                ?: return@withContext unresolved(request, canonicalUri)
+
+            downloadRepository.getCompletedAudio(canonicalString)?.publicUri
+                ?.takeIf { it.isNotBlank() }
+                ?.let(Uri::parse)
+                ?.let { downloadedUri ->
+                    logResolution("download_hit", request, canonicalUri, downloadedUri)
+                    return@withContext PlaybackSourceResolution(
+                        originalUri = request.uri,
+                        canonicalUri = canonicalUri,
+                        resolvedUri = downloadedUri,
+                        source = source.lxSource,
+                        cacheHit = true
+                    )
+                }
+
+            val stableCacheKey = pluginResolver.cacheKey(source, platformSongId)
+            if (!request.forceRemote && onlineAudioCacheManager.isFullyCached(stableCacheKey)) {
+                val (cachedMime, cachedQuality) = onlineAudioCacheManager.getCachedMetadata(stableCacheKey)
+                logResolution("audio_cache_hit", request, canonicalUri, canonicalUri)
+                return@withContext PlaybackSourceResolution(
                     originalUri = request.uri,
                     canonicalUri = canonicalUri,
-                    resolvedUri = downloadedUri,
+                    resolvedUri = canonicalUri,
+                    cacheKey = stableCacheKey,
                     source = source.lxSource,
+                    quality = cachedQuality,
+                    mimeType = cachedMime,
                     cacheHit = true
                 )
             }
 
-        val initialCacheKey = pluginResolver.cacheKey(source, platformSongId)
-        onlineAudioCacheManager.get(initialCacheKey)?.let { cached ->
-            val cachedUri = Uri.fromFile(cached.file)
-            logResolution("audio_cache_hit", request, canonicalUri, cachedUri)
-            return PlaybackSourceResolution(
-                originalUri = request.uri,
+            val stream = resolveRemote(
                 canonicalUri = canonicalUri,
-                resolvedUri = cachedUri,
-                cacheKey = initialCacheKey,
-                source = source.lxSource,
-                quality = cached.quality,
-                mimeType = cached.mimeType,
-                cacheHit = true
+                source = source,
+                platformSongId = platformSongId,
+                stableCacheKey = stableCacheKey,
+                song = effectiveSong,
+                traceContext = request.traceContext
             )
-        }
+            canonicalToResolvedCacheKey[canonicalString] = stream.cacheKeySuffix ?: stableCacheKey
 
-        val stream = resolveRemote(
-            canonicalUri = canonicalUri,
-            source = source,
-            platformSongId = platformSongId,
-            initialCacheKey = initialCacheKey,
-            song = request.song,
-            traceContext = request.traceContext
-        )
-        val finalCacheKey = stream.cacheKeySuffix ?: initialCacheKey
-        canonicalToResolvedCacheKey[canonicalString] = finalCacheKey
+            if (!CloudStreamSecurity.isSafeRemoteStreamUrl(
+                    url = stream.url,
+                    allowHttpWithoutHostAllowlist = true
+                )
+            ) {
+                throw PluginResolveException.InvalidAudioSource("插件返回了不安全的播放地址")
+            }
 
-        onlineAudioCacheManager.get(finalCacheKey)?.let { cached ->
-            val cachedUri = Uri.fromFile(cached.file)
-            logResolution("audio_cache_hit_after_resolve", request, canonicalUri, cachedUri)
-            return PlaybackSourceResolution(
+            onlineAudioCacheManager.recordMetadata(
+                cacheKey = stableCacheKey,
+                mimeType = stream.mimeType,
+                quality = stream.quality
+            )
+
+            val resolvedUri = Uri.parse(stream.url)
+            logResolution("resolved", request, canonicalUri, resolvedUri)
+            PlaybackSourceResolution(
                 originalUri = request.uri,
                 canonicalUri = canonicalUri,
-                resolvedUri = cachedUri,
-                cacheKey = initialCacheKey,
+                resolvedUri = resolvedUri,
+                requestHeaders = stream.headers,
+                cacheKey = stableCacheKey,
                 source = stream.source ?: source.lxSource,
-                quality = cached.quality ?: stream.quality,
-                mimeType = cached.mimeType,
-                cacheHit = true
+                quality = stream.quality,
+                mimeType = stream.mimeType,
+                cacheHit = false
             )
         }
-
-        if (!CloudStreamSecurity.isSafeRemoteStreamUrl(
-                url = stream.url,
-                allowHttpWithoutHostAllowlist = true
-            )) {
-            throw PluginResolveException.InvalidAudioSource("插件返回了不安全的播放地址")
-        }
-
-        val resolvedUri = Uri.parse(stream.url)
-        logResolution("resolved", request, canonicalUri, resolvedUri)
-        return PlaybackSourceResolution(
-            originalUri = request.uri,
-            canonicalUri = canonicalUri,
-            resolvedUri = resolvedUri,
-            requestHeaders = stream.headers,
-            cacheKey = initialCacheKey,
-            source = stream.source ?: source.lxSource,
-            quality = stream.quality,
-            mimeType = stream.mimeType,
-            cacheHit = false
-        )
-    }
 
     override fun canonicalize(uri: Uri): Uri =
         canonicalLegacyProxySource(uri.scheme, uri.host, uri.pathSegments)?.let(Uri::parse) ?: uri
@@ -190,6 +226,7 @@ class PlaybackSourceResolver @Inject constructor(
         val finalKey = canonicalToResolvedCacheKey.remove(canonical)
         var removed = resolvedStreams.remove(initialKey) != null
         if (finalKey != null) removed = resolvedStreams.remove(finalKey) != null || removed
+        pluginResolver.clearFailureCache(source, id)
         return removed
     }
 
@@ -197,14 +234,15 @@ class PlaybackSourceResolver @Inject constructor(
         canonicalUri: Uri,
         source: PluginSource,
         platformSongId: String,
-        initialCacheKey: String,
+        stableCacheKey: String,
         song: Song?,
         traceContext: PlaybackTraceContext?
     ): ResolvedStream {
-        val lock = resolveLocks.getOrPut(initialCacheKey) { Mutex() }
+        pruneResolvedStreamsIfNeeded()
+        val lock = resolveLocks.getOrPut(stableCacheKey) { Mutex() }
         return lock.withLock {
             val now = System.currentTimeMillis()
-            resolvedStreams[initialCacheKey]
+            resolvedStreams[stableCacheKey]
                 ?.takeUnless { it.isExpired(now) }
                 ?.stream
                 ?.also { playbackInfoStore.update(canonicalUri.toString(), it) }
@@ -215,10 +253,19 @@ class PlaybackSourceResolver @Inject constructor(
                     traceContext = traceContext
                 ).also { stream ->
                     val cached = CachedResolvedStream(stream, now)
-                    resolvedStreams[initialCacheKey] = cached
+                    resolvedStreams[stableCacheKey] = cached
                     stream.cacheKeySuffix?.let { resolvedStreams[it] = cached }
                     playbackInfoStore.update(canonicalUri.toString(), stream)
                 }
+        }
+    }
+
+    private fun pruneResolvedStreamsIfNeeded() {
+        if (resolvedStreams.size < MAX_RESOLVED_CACHE_ENTRIES) return
+        val now = System.currentTimeMillis()
+        resolvedStreams.entries.removeIf { it.value.isExpired(now) }
+        if (resolveLocks.size > MAX_RESOLVED_CACHE_ENTRIES * 2) {
+            resolveLocks.entries.removeIf { !it.value.isLocked && !resolvedStreams.containsKey(it.key) }
         }
     }
 
@@ -256,6 +303,8 @@ class PlaybackSourceResolver @Inject constructor(
 
     private companion object {
         const val RESOLVED_STREAM_TTL_MS = 10L * 60L * 1000L
+        const val MAX_SONG_HINT_ENTRIES = 256
+        const val MAX_RESOLVED_CACHE_ENTRIES = 128
 
         fun normalizeEpochMillis(value: Long): Long =
             if (value in 1..9_999_999_999L) value * 1_000L else value

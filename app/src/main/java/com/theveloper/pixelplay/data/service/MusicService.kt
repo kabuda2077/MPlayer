@@ -196,8 +196,6 @@ class MusicService : MediaLibraryService() {
     private var keepPlayingInBackground = true
     private var isManualShuffleEnabled = false
     private var persistentShuffleEnabled = false
-    // Holds the previous main-thread UncaughtExceptionHandler so we can restore it in onDestroy.
-    private var previousMainThreadExceptionHandler: Thread.UncaughtExceptionHandler? = null
     // --- Counted Play State ---
     private var countedPlayActive = false
     private var countedPlayTarget = 0
@@ -352,30 +350,10 @@ class MusicService : MediaLibraryService() {
     }
 
     override fun onCreate() {
-        // Media3's asynchronous notification path can call
-        // Service.startForeground() directly, bypassing onUpdateNotification() entirely.
-        // Since startForeground() is final we cannot override it. Instead we intercept
-        // ForegroundServiceStartNotAllowedException on the main thread before it reaches
-        // ActivityThread and crashes the process.
-        val existingHandler = Thread.currentThread().uncaughtExceptionHandler
-        previousMainThreadExceptionHandler = existingHandler
-        Thread.currentThread().setUncaughtExceptionHandler { thread, throwable ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                throwable is ForegroundServiceStartNotAllowedException
-            ) {
-                Timber.tag(TAG).w(throwable, "Suppressed ForegroundServiceStartNotAllowedException from Media3 internal path")
-            } else {
-                existingHandler?.uncaughtException(thread, throwable)
-            }
-        }
-
-        // A media-button startForegroundService() can reach MusicService directly (not always
-        // through PixelPlayMediaButtonReceiver), so the pending counter is only a hint. Promote
-        // immediately on cold start before super.onCreate(): Hilt injection and MediaLibraryService
-        // startup can otherwise consume Android's 5-second FGS deadline before onStartCommand()
-        // receives the media-button intent.
-        temporaryForegroundStartedInOnCreate =
-            consumePendingMediaButtonForegroundStart() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        // Only promote to temporary foreground in onCreate() when explicitly launched via a
+        // pending media-button startForegroundService() path. Unconditional startForeground()
+        // on background binds (widgets, SystemUI, MediaController) violates Android 12+ FGS rules.
+        temporaryForegroundStartedInOnCreate = consumePendingMediaButtonForegroundStart()
         if (temporaryForegroundStartedInOnCreate) {
             startTemporaryForegroundForCommand()
         }
@@ -701,9 +679,13 @@ class MusicService : MediaLibraryService() {
             .setBitmapLoader(CoilBitmapLoader(this, serviceScope))
             .build()
 
-        val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build().also {
-            it.setSmallIcon(R.drawable.monochrome_player)
-        }
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(PixelPlayApplication.NOTIFICATION_CHANNEL_ID)
+            .setNotificationId(NOTIFICATION_ID)
+            .build()
+            .also {
+                it.setSmallIcon(R.drawable.monochrome_player)
+            }
         setMediaNotificationProvider(notificationProvider)
         if (temporaryForegroundStartedInOnCreate) {
             serviceScope.launch {
@@ -1223,8 +1205,6 @@ class MusicService : MediaLibraryService() {
         engine.release()
         controller.release()
         serviceScope.cancel()
-        Thread.currentThread().setUncaughtExceptionHandler(previousMainThreadExceptionHandler)
-        previousMainThreadExceptionHandler = null
         super.onDestroy()
     }
 
