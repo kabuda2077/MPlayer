@@ -22,6 +22,7 @@ import com.theveloper.pixelplay.data.model.SortOption
 import com.theveloper.pixelplay.data.model.StorageFilter
 import com.theveloper.pixelplay.data.model.TransitionSettings
 import com.theveloper.pixelplay.data.plugin.PluginQuality
+import com.theveloper.pixelplay.data.plugin.PluginSource
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -143,6 +144,12 @@ class UserPreferencesRepository @Inject constructor(
         val PLAYBACK_QUEUE_SNAPSHOT = stringPreferencesKey("playback_queue_snapshot_v1")
         val AUDIO_SOURCE_PLUGIN_PREFERRED_QUALITY =
             stringPreferencesKey("audio_source_plugin_preferred_quality")
+        val AUDIO_SOURCE_PLUGIN_QUALITY_NETEASE =
+            stringPreferencesKey("audio_source_plugin_quality_wy")
+        val AUDIO_SOURCE_PLUGIN_QUALITY_QQ =
+            stringPreferencesKey("audio_source_plugin_quality_tx")
+        val AUDIO_SOURCE_PLUGIN_QUALITY_KUGOU =
+            stringPreferencesKey("audio_source_plugin_quality_kg")
         val FULL_PLAYER_SHOW_FILE_INFO = booleanPreferencesKey("full_player_show_file_info")
         val FULL_PLAYER_DELAY_ALBUM = booleanPreferencesKey("full_player_delay_album")
         val FULL_PLAYER_DELAY_METADATA = booleanPreferencesKey("full_player_delay_metadata")
@@ -355,8 +362,37 @@ class UserPreferencesRepository @Inject constructor(
                 ?: PluginQuality.HIGH
         }.distinctUntilChanged()
 
+    val audioSourcePluginPreferredQualitiesFlow: Flow<Map<PluginSource, PluginQuality>> =
+        pref { preferences ->
+            val fallback = preferences[PreferencesKeys.AUDIO_SOURCE_PLUGIN_PREFERRED_QUALITY]
+                ?.let { value -> PluginQuality.entries.firstOrNull { it.name == value } }
+                ?: PluginQuality.HIGH
+            PluginSource.entries.associateWith { source ->
+                preferences[pluginQualityPreferenceKey(source)]
+                    ?.let { value -> PluginQuality.entries.firstOrNull { it.name == value } }
+                    ?: fallback
+            }
+        }.distinctUntilChanged()
+
     suspend fun setAudioSourcePluginPreferredQuality(quality: PluginQuality) {
-        dataStore.edit { it[PreferencesKeys.AUDIO_SOURCE_PLUGIN_PREFERRED_QUALITY] = quality.name }
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.AUDIO_SOURCE_PLUGIN_PREFERRED_QUALITY] = quality.name
+            PluginSource.entries.forEach { source ->
+                preferences[pluginQualityPreferenceKey(source)] = quality.name
+            }
+        }
+    }
+
+    suspend fun setAudioSourcePluginPreferredQuality(source: PluginSource, quality: PluginQuality) {
+        dataStore.edit { preferences ->
+            preferences[pluginQualityPreferenceKey(source)] = quality.name
+        }
+    }
+
+    private fun pluginQualityPreferenceKey(source: PluginSource): Preferences.Key<String> = when (source) {
+        PluginSource.NETEASE -> PreferencesKeys.AUDIO_SOURCE_PLUGIN_QUALITY_NETEASE
+        PluginSource.QQ_MUSIC -> PreferencesKeys.AUDIO_SOURCE_PLUGIN_QUALITY_QQ
+        PluginSource.KUGOU -> PreferencesKeys.AUDIO_SOURCE_PLUGIN_QUALITY_KUGOU
     }
 
     val playbackQueueSnapshotFlow: Flow<PlaybackQueueSnapshot?> =

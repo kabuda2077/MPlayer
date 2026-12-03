@@ -1136,10 +1136,12 @@ class DualPlayerEngine @Inject constructor(
     suspend fun warmPlaybackSource(
         uri: Uri,
         playbackRequestId: String? = null,
-        mediaId: String? = null
+        mediaId: String? = null,
+        song: com.theveloper.pixelplay.data.model.Song? = null
     ): Uri = playbackSourceResolver.resolve(
         PlaybackSourceRequest(
             uri = uri,
+            song = song,
             traceContext = playbackRequestId?.let {
                 PlaybackTraceContext(
                     requestId = it,

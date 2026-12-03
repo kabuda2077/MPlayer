@@ -722,7 +722,8 @@ class PlaybackDispatchStateHolder @Inject constructor(
             dualPlayerEngine.warmPlaybackSource(
                 uri = originalUri,
                 playbackRequestId = requestId,
-                mediaId = mediaItem.mediaId
+                mediaId = mediaItem.mediaId,
+                song = song
             )
             mediaItem
         } catch (cancelled: CancellationException) {

@@ -4,63 +4,63 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -74,7 +74,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,15 +81,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.theveloper.pixelplay.R
@@ -98,6 +98,7 @@ import com.theveloper.pixelplay.data.database.PluginEntity
 import com.theveloper.pixelplay.data.plugin.PluginQuality
 import com.theveloper.pixelplay.data.plugin.PluginRuntimeState
 import com.theveloper.pixelplay.data.plugin.PluginScriptContent
+import com.theveloper.pixelplay.data.plugin.PluginSource
 import com.theveloper.pixelplay.presentation.components.CollapsibleCommonTopBar
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.ui.theme.GoogleSansRounded
@@ -115,6 +116,8 @@ fun AudioSourcePluginScreen(
     var showUrlDialog by remember { mutableStateOf(false) }
     var updateSourcePlugin by remember { mutableStateOf<PluginEntity?>(null) }
     var selectedPluginForOptions by remember { mutableStateOf<PluginEntity?>(null) }
+    var showQualitySheet by remember { mutableStateOf(false) }
+    var qualitySheetInitialSource by remember { mutableStateOf<PluginSource?>(null) }
 
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) viewModel.importPlugin(uri)
@@ -179,6 +182,12 @@ fun AudioSourcePluginScreen(
     }
 
     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
+    val sortedPlugins = remember(uiState.plugins) {
+        uiState.plugins.sortedByDescending { it.createdAt }
+    }
+    val activePlugin = remember(uiState.plugins) {
+        uiState.plugins.firstOrNull { it.enabled }
+    }
 
     Box(
         modifier = Modifier
@@ -196,52 +205,80 @@ fun AudioSourcePluginScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            item {
-                PluginImportHeaderCard(
-                    hasPlugins = uiState.plugins.isNotEmpty(),
-                    busy = uiState.busy,
-                    onImportUrl = { showUrlDialog = true },
-                    onImportFile = { importer.launch("*/*") }
-                )
-            }
-
-            if (uiState.plugins.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "已安装 · ${uiState.plugins.size}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            if (uiState.plugins.isEmpty()) {
+                item(key = "plugin_empty_hero") {
+                    PluginEmptyHeroCard(
+                        busy = uiState.busy,
+                        onImportUrl = { showUrlDialog = true },
+                        onImportFile = { importer.launch("*/*") }
                     )
                 }
-            }
-
-            if (uiState.plugins.isEmpty()) {
-                item { EmptyPluginCard() }
             } else {
-                items(uiState.plugins.sortedByDescending { it.createdAt }, key = { it.id }) { plugin ->
-                    PluginCard(
-                        modifier = Modifier.animateItem(
-                            placementSpec = spring(
+                item(key = "plugin_import_header") {
+                    PluginImportHeaderCard(
+                        busy = uiState.busy,
+                        onImportUrl = { showUrlDialog = true },
+                        onImportFile = { importer.launch("*/*") }
+                    )
+                }
+
+                item(key = "plugin_playback_quality_section") {
+                    AnimatedVisibility(
+                        visible = activePlugin != null,
+                        enter = expandVertically(
+                            animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMedium
                             )
-                        ),
-                        plugin = plugin,
-                        runtimeState = uiState.runtimeState,
-                        preferredQuality = uiState.preferredQuality,
-                        busy = uiState.busy,
-                        onPreferredQualityChange = viewModel::setPreferredQuality,
-                        onEnable = { viewModel.enablePlugin(plugin.id) },
-                        onDisable = { viewModel.disablePlugin(plugin.id) },
-                        onOptionsClick = { selectedPluginForOptions = plugin },
-                        onCheckUpdate = {
-                            if (plugin.sourceUrl.isNullOrBlank()) updateSourcePlugin = plugin
-                            else viewModel.checkUpdate(plugin.id)
+                        ) + fadeIn(animationSpec = tween(150)),
+                        exit = shrinkVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        ) + fadeOut(animationSpec = tween(120))
+                    ) {
+                        PluginPlaybackQualitySection(
+                            runtimeState = uiState.runtimeState,
+                            preferredQualities = uiState.preferredQualities,
+                            enabled = !uiState.busy,
+                            onOpenQualitySheet = { source ->
+                                qualitySheetInitialSource = source
+                                showQualitySheet = true
+                            }
+                        )
+                    }
+                }
+
+                item(key = "plugin_installed_group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "已安装 · ${uiState.plugins.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            sortedPlugins.forEachIndexed { index, plugin ->
+                                PluginCard(
+                                    shape = groupedPluginCardShape(index, sortedPlugins.size),
+                                    plugin = plugin,
+                                    runtimeState = uiState.runtimeState,
+                                    busy = uiState.busy,
+                                    onEnable = { viewModel.enablePlugin(plugin.id) },
+                                    onDisable = { viewModel.disablePlugin(plugin.id) },
+                                    onOptionsClick = { selectedPluginForOptions = plugin },
+                                    onCheckUpdate = {
+                                        if (plugin.sourceUrl.isNullOrBlank()) updateSourcePlugin = plugin
+                                        else viewModel.checkUpdate(plugin.id)
+                                    }
+                                )
+                            }
                         }
-                    )
+                    }
                 }
             }
         }
@@ -254,6 +291,20 @@ fun AudioSourcePluginScreen(
             onBackClick = onBack,
             expandedTitleStartPadding = 20.dp,
             collapsedTitleStartPadding = 68.dp
+        )
+    }
+
+    if (showQualitySheet && activePlugin != null) {
+        PluginQualityBottomSheet(
+            runtimeState = uiState.runtimeState,
+            preferredQualities = uiState.preferredQualities,
+            enabled = !uiState.busy && uiState.runtimeState.initialized,
+            initialSource = qualitySheetInitialSource,
+            onDismiss = {
+                showQualitySheet = false
+                qualitySheetInitialSource = null
+            },
+            onQualitySelected = viewModel::setPreferredQuality
         )
     }
 
@@ -327,134 +378,86 @@ fun AudioSourcePluginScreen(
 
 @Composable
 private fun PluginImportHeaderCard(
-    hasPlugins: Boolean,
     busy: Boolean,
     onImportUrl: () -> Unit,
     onImportFile: () -> Unit
 ) {
-    if (hasPlugins) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.Extension,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "导入与扩展音源",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "为在线歌曲提供播放与搜索解析来源",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    FilledTonalButton(
-                        onClick = onImportUrl,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("链接导入", fontWeight = FontWeight.SemiBold)
-                    }
-                    FilledTonalButton(
-                        onClick = onImportFile,
-                        enabled = !busy,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("本地文件", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    } else {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Rounded.Extension,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
-                Text(
-                    text = "拓展你的音乐来源",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "导入音源插件，为在线歌曲提供播放来源。每次可启用一个插件。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = onImportUrl,
-                        enabled = !busy,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("链接导入")
-                    }
-                    OutlinedButton(
-                        onClick = onImportFile,
-                        enabled = !busy,
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("本地文件")
-                    }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "导入与扩展音源",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "为在线歌曲提供播放与搜索解析来源",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FilledTonalButton(
+                    onClick = onImportUrl,
+                    enabled = !busy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                ) {
+                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("链接导入", fontWeight = FontWeight.SemiBold)
+                }
+                FilledTonalButton(
+                    onClick = onImportFile,
+                    enabled = !busy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("本地文件", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -462,29 +465,108 @@ private fun PluginImportHeaderCard(
 }
 
 @Composable
+private fun PluginEmptyHeroCard(
+    busy: Boolean,
+    onImportUrl: () -> Unit,
+    onImportFile: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.Extension,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "导入你的第一个音源",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "导入音源脚本后，在线搜歌与推荐歌单即可自动解析播放。每次可启用一个音源。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onImportUrl,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                ) {
+                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("链接导入", fontWeight = FontWeight.SemiBold)
+                }
+                FilledTonalButton(
+                    onClick = onImportFile,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("本地文件", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+private fun groupedPluginCardShape(index: Int, total: Int): RoundedCornerShape = when {
+    total <= 1 -> RoundedCornerShape(24.dp)
+    index == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+    index == total - 1 -> RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+    else -> RoundedCornerShape(8.dp)
+}
+
+@Composable
 private fun PluginCard(
     modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
     plugin: PluginEntity,
     runtimeState: PluginRuntimeState,
-    preferredQuality: PluginQuality,
     busy: Boolean,
-    onPreferredQualityChange: (PluginQuality) -> Unit,
     onEnable: () -> Unit,
     onDisable: () -> Unit,
     onOptionsClick: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
-    var showQualitySettings by rememberSaveable(plugin.id) { mutableStateOf(false) }
-
-    LaunchedEffect(plugin.enabled) {
-        if (!plugin.enabled) showQualitySettings = false
-    }
-
     val cardColor by animateColorAsState(
         targetValue = if (plugin.enabled) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            MaterialTheme.colorScheme.surfaceContainer
         },
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "pluginCardColor"
@@ -511,7 +593,7 @@ private fun PluginCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = shape,
         color = cardColor,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -548,14 +630,26 @@ private fun PluginCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val connectingText = when {
+                        !plugin.enabled -> null
+                        !runtimeState.errorMessage.isNullOrBlank() -> null
+                        runtimeState.pluginId == plugin.id && runtimeState.initializing -> "正在连接音源…"
+                        runtimeState.pluginId != plugin.id -> "正在准备音源…"
+                        else -> null
+                    }
                     val detail = listOf(plugin.version, plugin.author)
                         .filter { it.isNotBlank() }
                         .joinToString(" · ")
-                    if (detail.isNotBlank()) {
+                    val subtitleText = connectingText ?: detail
+                    if (subtitleText.isNotBlank()) {
                         Text(
-                            text = detail,
+                            text = subtitleText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (connectingText != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -572,67 +666,9 @@ private fun PluginCard(
                 )
             }
 
-            PluginStatusText(plugin, runtimeState)
+            PluginErrorText(plugin, runtimeState)
 
-            Spacer(Modifier.height(12.dp))
-
-            AnimatedVisibility(
-                visible = plugin.enabled,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ) + fadeIn(animationSpec = tween(150)),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                ) + fadeOut(animationSpec = tween(100))
-            ) {
-                Column {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { showQualitySettings = !showQualitySettings }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "平台与音质 · ${preferredQuality.displayName}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                imageVector = if (showQualitySettings) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (showQualitySettings) "收起" else "展开",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(visible = showQualitySettings) {
-                        Column {
-                            Spacer(Modifier.height(8.dp))
-                            PlatformQualitySelector(
-                                state = runtimeState,
-                                selectedQuality = preferredQuality,
-                                onQualitySelected = onPreferredQualityChange,
-                                enabled = !busy && runtimeState.initialized
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                }
-            }
+            Spacer(Modifier.height(14.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -641,11 +677,15 @@ private fun PluginCard(
                 FilledTonalButton(
                     onClick = onCheckUpdate,
                     enabled = !busy,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("检查更新", style = MaterialTheme.typography.labelMedium)
+                    Text("检查更新", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
 
                 Spacer(Modifier.weight(1f))
@@ -709,10 +749,7 @@ private fun PluginOptionsBottomSheet(
                 )
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
+            Spacer(Modifier.height(4.dp))
 
             PluginSheetActionRow(
                 icon = Icons.Rounded.Refresh,
@@ -861,148 +898,561 @@ private fun PluginUrlDialog(
 }
 
 @Composable
-private fun PluginStatusText(plugin: PluginEntity, state: PluginRuntimeState) {
-    if (!plugin.enabled) return
-    val message = when {
-        !state.errorMessage.isNullOrBlank() -> state.errorMessage
-        state.pluginId == plugin.id && state.initializing -> "正在连接音源…"
-        state.pluginId != plugin.id -> "正在准备音源…"
-        else -> null
-    } ?: return
-
-    val isError = !state.errorMessage.isNullOrBlank()
-    Column {
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun PlatformQualitySelector(
-    state: PluginRuntimeState,
-    selectedQuality: PluginQuality,
-    onQualitySelected: (PluginQuality) -> Unit,
-    enabled: Boolean
-) {
-    val caps = state.capabilities.sources.values
-        .filter { sourceDisplayName(it.source) != null }
-        .sortedBy { MUSIC_SOURCE_ORDER.indexOf(it.source).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
-    val sourceKey = caps.joinToString("|") { it.source }
-    var selectedSource by remember(sourceKey) { mutableStateOf(caps.firstOrNull()?.source) }
-    if (selectedSource !in caps.map { it.source }) {
-        selectedSource = caps.firstOrNull()?.source
-    }
-    val selectedCap = caps.firstOrNull { it.source == selectedSource }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("支持平台", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        if (caps.isEmpty()) {
-            Text(
-                "音源就绪后，这里会显示可用平台和音质。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun PluginErrorText(plugin: PluginEntity, state: PluginRuntimeState) {
+    val errorMessage = if (plugin.enabled) state.errorMessage?.takeIf { it.isNotBlank() } else null
+    AnimatedVisibility(
+        visible = errorMessage != null,
+        enter = expandVertically(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
             )
-            return
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            caps.forEach { cap ->
-                FilterChip(
-                    selected = cap.source == selectedSource,
-                    onClick = { selectedSource = cap.source },
-                    enabled = enabled,
-                    shape = RoundedCornerShape(12.dp),
-                    label = { Text(sourceDisplayName(cap.source).orEmpty()) }
+        ) + fadeIn(animationSpec = tween(150)),
+        exit = shrinkVertically(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        ) + fadeOut(animationSpec = tween(100))
+    ) {
+        if (errorMessage != null) {
+            Column {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Text("首选音质", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        val supportedQualities = selectedCap?.normalizedQualities().orEmpty()
-        val visibleQualities = if (supportedQualities.isNotEmpty()) {
-            PluginQuality.preferenceOrder.filter { it in supportedQualities }
-        } else {
-            emptyList()
+    }
+}
+
+internal data class PlatformQualitySummary(
+    val source: PluginSource,
+    val supportedQualities: List<PluginQuality>,
+    val effectiveQuality: PluginQuality
+)
+
+internal fun buildPlatformQualitySummaries(
+    state: PluginRuntimeState,
+    preferredQualities: Map<PluginSource, PluginQuality>
+): List<PlatformQualitySummary> {
+    val caps = state.capabilities.sources.values
+        .mapNotNull { cap ->
+            val pluginSource = PluginSource.fromAlias(cap.source) ?: return@mapNotNull null
+            pluginSource to cap
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            visibleQualities.forEach { quality ->
-                FilterChip(
-                    selected = quality == selectedQuality,
-                    onClick = { onQualitySelected(quality) },
-                    enabled = enabled,
-                    shape = RoundedCornerShape(12.dp),
-                    label = { Text(quality.displayName) }
-                )
-            }
+        .sortedBy { (source, _) ->
+            MUSIC_SOURCE_ORDER.indexOf(source.lxSource).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE
         }
+
+    return caps.map { (source, cap) ->
+        val supportedSet = cap.normalizedQualities()
+        val orderedSupported = PluginQuality.preferenceOrder.filter { it in supportedSet }
+        val configured = preferredQualities[source] ?: PluginQuality.HIGH
+        val effective = resolveEffectiveQualityForPlatform(configured, orderedSupported)
+        PlatformQualitySummary(
+            source = source,
+            supportedQualities = orderedSupported,
+            effectiveQuality = effective
+        )
+    }
+}
+
+internal fun resolveEffectiveQualityForPlatform(
+    configured: PluginQuality,
+    supportedQualities: List<PluginQuality>
+): PluginQuality {
+    if (supportedQualities.isEmpty()) return configured
+    if (configured in supportedQualities) return configured
+    return supportedQualities.firstOrNull { it.rank <= configured.rank }
+        ?: supportedQualities.last()
+}
+
+@Composable
+private fun PluginPlaybackQualitySection(
+    runtimeState: PluginRuntimeState,
+    preferredQualities: Map<PluginSource, PluginQuality>,
+    enabled: Boolean,
+    onOpenQualitySheet: (PluginSource?) -> Unit
+) {
+    val liveSummaries = remember(runtimeState.capabilities, preferredQualities) {
+        buildPlatformQualitySummaries(runtimeState, preferredQualities)
+    }
+    var lastStableSummaries by remember { mutableStateOf(liveSummaries) }
+    LaunchedEffect(liveSummaries) {
+        if (liveSummaries.isNotEmpty()) {
+            lastStableSummaries = liveSummaries
+        }
+    }
+    val isTransitioning = liveSummaries.isEmpty() && (!runtimeState.initialized || runtimeState.initializing)
+    val summaries = if (isTransitioning && lastStableSummaries.isNotEmpty()) {
+        lastStableSummaries
+    } else {
+        liveSummaries
+    }
+    val distinctQualities = remember(summaries) {
+        summaries.map { it.effectiveQuality }.distinct()
+    }
+    val showPerPlatformBar = summaries.size > 1 && distinctQualities.size > 1
+    val singleQualityLabel = when {
+        distinctQualities.size == 1 -> distinctQualities.first().displayName
+        else -> (preferredQualities[PluginSource.NETEASE] ?: PluginQuality.HIGH).displayName
+    }
+
+    val topCardShape = if (showPerPlatformBar) {
+        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+    } else {
+        RoundedCornerShape(24.dp)
+    }
+    val bottomBarShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+
+    Column(
+        modifier = Modifier.animateContentSize(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        ),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Text(
-            "优先使用所选音质，无法播放时会自动尝试其他来源或较低音质。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = "播放音质",
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = GoogleSansRounded,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 12.dp, top = 4.dp)
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Surface(
+                onClick = { onOpenQualitySheet(null) },
+                enabled = enabled,
+                shape = topCardShape,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (enabled) 1f else 0.55f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "默认音质",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "按平台配置首选播放与下载音质",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (!showPerPlatformBar) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest
+                        ) {
+                            Text(
+                                text = singleQualityLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontFamily = GoogleSansRounded,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showPerPlatformBar) {
+                Surface(
+                    shape = bottomBarShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (enabled) 1f else 0.55f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        summaries.forEach { summary ->
+                            Surface(
+                                onClick = { onOpenQualitySheet(summary.source) },
+                                enabled = enabled,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = summary.source.shortDisplayName(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = summary.effectiveQuality.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontFamily = GoogleSansRounded,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun PluginSource.shortDisplayName(): String = when (this) {
+    PluginSource.NETEASE -> "网易云"
+    PluginSource.QQ_MUSIC -> "QQ"
+    PluginSource.KUGOU -> "酷狗"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginQualityBottomSheet(
+    runtimeState: PluginRuntimeState,
+    preferredQualities: Map<PluginSource, PluginQuality>,
+    enabled: Boolean,
+    initialSource: PluginSource?,
+    onDismiss: () -> Unit,
+    onQualitySelected: (PluginSource, PluginQuality) -> Unit
+) {
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Expanded)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        PluginQualityBottomSheetContent(
+            runtimeState = runtimeState,
+            preferredQualities = preferredQualities,
+            enabled = enabled,
+            initialSource = initialSource,
+            onQualitySelected = onQualitySelected
         )
     }
 }
 
 @Composable
-private fun EmptyPluginCard() {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth()
+internal fun PluginQualityBottomSheetContent(
+    runtimeState: PluginRuntimeState,
+    preferredQualities: Map<PluginSource, PluginQuality>,
+    enabled: Boolean,
+    onQualitySelected: (PluginSource, PluginQuality) -> Unit,
+    initialSource: PluginSource? = null
+) {
+    val summaries = remember(runtimeState.capabilities, preferredQualities) {
+        buildPlatformQualitySummaries(runtimeState, preferredQualities)
+    }
+    val sourceKey = summaries.joinToString("|") { it.source.lxSource }
+    var selectedSource by remember(sourceKey, initialSource) {
+        mutableStateOf(
+            initialSource?.takeIf { target -> summaries.any { it.source == target } }
+                ?: summaries.firstOrNull()?.source
+        )
+    }
+    if (selectedSource !in summaries.map { it.source }) {
+        selectedSource = summaries.firstOrNull()?.source
+    }
+    val activeSummary = summaries.firstOrNull { it.source == selectedSource }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 36.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(56.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.Extension,
-                        contentDescription = null,
-                        modifier = Modifier.size(28.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+            Text(
+                text = "平台与音质",
+                style = MaterialTheme.typography.headlineSmall,
+                fontFamily = GoogleSansRounded,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            activeSummary?.let { summary ->
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = summary.effectiveQuality.displayName,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = GoogleSansRounded,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                     )
                 }
             }
+        }
+
+        if (summaries.isEmpty()) {
             Text(
-                text = "还没有音源",
-                style = MaterialTheme.typography.titleMedium,
+                text = "音源就绪后，这里会显示可用平台和音质。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+            )
+            return
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "支持平台",
+                style = MaterialTheme.typography.labelLarge,
                 fontFamily = GoogleSansRounded,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
-            Text(
-                text = "从链接或本地文件导入，再启用音源，即可用于在线歌曲播放。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            PluginPlatformSegmentedTabs(
+                sources = summaries.map { it.source },
+                selectedSource = activeSummary?.source,
+                onSelectSource = { selectedSource = it }
             )
+        }
+
+        if (activeSummary != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "首选音质",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = GoogleSansRounded,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                val rows = activeSummary.supportedQualities.chunked(2)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rows.forEach { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            pair.forEach { quality ->
+                                PluginQualityOptionTile(
+                                    label = quality.displayName,
+                                    selected = quality == activeSummary.effectiveQuality,
+                                    enabled = enabled,
+                                    onClick = { onQualitySelected(activeSummary.source, quality) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
-private val MUSIC_SOURCE_ORDER = listOf("wy", "kg", "kw", "tx")
+@Composable
+private fun PluginPlatformSegmentedTabs(
+    sources: List<PluginSource>,
+    selectedSource: PluginSource?,
+    onSelectSource: (PluginSource) -> Unit
+) {
+    if (sources.isEmpty()) return
+    val haptic = LocalHapticFeedback.current
+    val selectedIndex = sources.indexOf(selectedSource).coerceAtLeast(0)
 
-private fun sourceDisplayName(source: String): String? = when (source) {
-    "wy" -> "网易云"
-    "tx" -> "QQ音乐"
-    "kw" -> "酷我"
-    "kg" -> "酷狗"
-    else -> null
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        ) {
+            val segmentWidth = maxWidth / sources.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = segmentWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "pluginPlatformTabOffset"
+            )
+
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                sources.forEach { source ->
+                    val isSelected = source == sources[selectedIndex]
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = 160),
+                        label = "pluginPlatformTabText_${source.lxSource}"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!isSelected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectSource(source)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = source.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
+
+@Composable
+private fun PluginQualityOptionTile(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainer
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        modifier = modifier
+            .height(46.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontFamily = GoogleSansRounded,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "已选择",
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+private val MUSIC_SOURCE_ORDER = listOf("wy", "tx", "kg")

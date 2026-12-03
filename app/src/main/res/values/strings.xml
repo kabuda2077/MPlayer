@@ -60,7 +60,6 @@
     <string name="common_create">Create</string>
     <string name="common_lyrics">Lyrics</string>
     <string name="common_settings">Settings</string>
-    <string name="common_album_art">Album Art</string>
     <string name="common_playlist">Playlist</string>
     <string name="common_unknown_track">Unknown track</string>
     <string name="common_unknown_artist">Unknown artist</string>
@@ -85,8 +84,11 @@
     <string name="download_manager_title">Downloads</string>
     <string name="download_summary_title">%1$d songs downloaded</string>
     <string name="download_summary_size">Using %1$s</string>
-    <string name="download_empty_title">No downloads yet</string>
-    <string name="download_empty_subtitle">Download NetEase or QQ Music songs from the player.</string>
+    <string name="download_stat_songs_label">Downloaded</string>
+    <string name="download_stat_storage_label">Storage used</string>
+    <string name="download_stat_songs_value">%1$d songs</string>
+    <string name="download_empty_title">No offline songs yet</string>
+    <string name="download_empty_subtitle">Download songs from the player or playlists to listen offline.</string>
     <string name="download_retry">Retry</string>
     <string name="download_cancel_all_active">Cancel all downloads</string>
     <string name="download_retry_failed_canceled">Retry failed and canceled</string>

@@ -2,6 +2,7 @@ package com.theveloper.pixelplay.data.service.player
 
 import android.net.Uri
 import com.theveloper.pixelplay.data.download.DownloadRepository
+import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.data.plugin.PluginAudioSourceResolver
 import com.theveloper.pixelplay.data.plugin.PluginResolveException
 import com.theveloper.pixelplay.data.plugin.PluginSource
@@ -21,6 +22,7 @@ import timber.log.Timber
 
 data class PlaybackSourceRequest(
     val uri: Uri,
+    val song: Song? = null,
     val traceContext: PlaybackTraceContext? = null
 )
 
@@ -63,7 +65,7 @@ internal fun canonicalLegacyProxySource(
     val id = pathSegments[1]
     return when (route) {
         "netease" -> id.toLongOrNull()?.let { "netease://$it" }
-        "qqmusic", "kugou", "kuwo" -> id.takeIf(String::isNotBlank)?.let { "$route://$it" }
+        "qqmusic", "kugou" -> id.takeIf(String::isNotBlank)?.let { "$route://$it" }
         else -> null
     }
 }
@@ -134,6 +136,7 @@ class PlaybackSourceResolver @Inject constructor(
             source = source,
             platformSongId = platformSongId,
             initialCacheKey = initialCacheKey,
+            song = request.song,
             traceContext = request.traceContext
         )
         val finalCacheKey = stream.cacheKeySuffix ?: initialCacheKey
@@ -146,7 +149,7 @@ class PlaybackSourceResolver @Inject constructor(
                 originalUri = request.uri,
                 canonicalUri = canonicalUri,
                 resolvedUri = cachedUri,
-                cacheKey = finalCacheKey,
+                cacheKey = initialCacheKey,
                 source = stream.source ?: source.lxSource,
                 quality = cached.quality ?: stream.quality,
                 mimeType = cached.mimeType,
@@ -168,7 +171,7 @@ class PlaybackSourceResolver @Inject constructor(
             canonicalUri = canonicalUri,
             resolvedUri = resolvedUri,
             requestHeaders = stream.headers,
-            cacheKey = finalCacheKey,
+            cacheKey = initialCacheKey,
             source = stream.source ?: source.lxSource,
             quality = stream.quality,
             mimeType = stream.mimeType,
@@ -195,6 +198,7 @@ class PlaybackSourceResolver @Inject constructor(
         source: PluginSource,
         platformSongId: String,
         initialCacheKey: String,
+        song: Song?,
         traceContext: PlaybackTraceContext?
     ): ResolvedStream {
         val lock = resolveLocks.getOrPut(initialCacheKey) { Mutex() }
@@ -207,6 +211,7 @@ class PlaybackSourceResolver @Inject constructor(
                 ?: pluginResolver.resolve(
                     source = source,
                     platformSongId = platformSongId,
+                    songHint = song,
                     traceContext = traceContext
                 ).also { stream ->
                     val cached = CachedResolvedStream(stream, now)
@@ -231,7 +236,6 @@ class PlaybackSourceResolver @Inject constructor(
         PluginSource.NETEASE -> id.toLongOrNull()?.let(CloudStreamSecurity::validateNeteaseSongId) == true
         PluginSource.QQ_MUSIC -> CloudStreamSecurity.validateQqMusicSongMid(id)
         PluginSource.KUGOU -> CloudStreamSecurity.validateKugouHash(id)
-        PluginSource.KUWO -> CloudStreamSecurity.validateKuwoSongId(id)
     }
 
     private fun logResolution(

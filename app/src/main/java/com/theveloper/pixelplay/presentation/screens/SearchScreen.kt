@@ -2,71 +2,53 @@
 
 package com.theveloper.pixelplay.presentation.screens
 
-import com.theveloper.pixelplay.presentation.navigation.navigateSafely
-
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.NightsStay
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
@@ -77,22 +59,22 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -110,16 +92,22 @@ import com.theveloper.pixelplay.R
 import com.theveloper.pixelplay.data.model.OnlineBrowsePlatform
 import com.theveloper.pixelplay.data.model.OnlineSearchPlatform
 import com.theveloper.pixelplay.data.model.OnlineSearchResultItem
-import com.theveloper.pixelplay.data.model.SearchResultItem
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.data.model.TransientOnlineSong
 import com.theveloper.pixelplay.presentation.components.LibraryHeaderScaffold
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.OnlineSongActionsSheet
 import com.theveloper.pixelplay.presentation.components.PlaylistBottomSheet
+import com.theveloper.pixelplay.presentation.components.SmartImage
+import com.theveloper.pixelplay.presentation.components.SmartImageCompactListTargetSize
 import com.theveloper.pixelplay.presentation.components.resolveMainScreenBottomGradientHeight
 import com.theveloper.pixelplay.presentation.components.subcomps.EnhancedSongListItem
 import com.theveloper.pixelplay.presentation.navigation.Screen
+import com.theveloper.pixelplay.presentation.navigation.navigateSafely
+import com.theveloper.pixelplay.presentation.online.EXPLORE_STYLE_CATEGORIES
+import com.theveloper.pixelplay.presentation.online.ExploreCategoriesViewModel
+import com.theveloper.pixelplay.presentation.online.ExploreCategorySpec
+import com.theveloper.pixelplay.presentation.online.resolveExploreCategoryStyle
 import com.theveloper.pixelplay.presentation.viewmodel.PlayerViewModel
 import com.theveloper.pixelplay.presentation.viewmodel.PlaylistViewModel
 import com.theveloper.pixelplay.ui.theme.GoogleSansRounded
@@ -130,78 +118,13 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-
-private data class SearchCategoryItem(
-    val title: String,
-    val subtitle: String,
-    val queryKeyword: String,
-    val gradientColors: List<Color>,
-    val icon: ImageVector
-)
-
-private val SEARCH_CATEGORIES = listOf(
-    SearchCategoryItem(
-        title = "华语流行",
-        subtitle = "热歌与流行金曲",
-        queryKeyword = "华语流行",
-        gradientColors = listOf(Color(0xFFF43F5E), Color(0xFFFF8E6E)),
-        icon = Icons.Rounded.MusicNote
-    ),
-    SearchCategoryItem(
-        title = "欧美潮流",
-        subtitle = "全球榜单先锋",
-        queryKeyword = "欧美流行",
-        gradientColors = listOf(Color(0xFF7C3AED), Color(0xFFA78BFA)),
-        icon = Icons.Rounded.Headphones
-    ),
-    SearchCategoryItem(
-        title = "摇滚力量",
-        subtitle = "吉他与现场狂想",
-        queryKeyword = "摇滚",
-        gradientColors = listOf(Color(0xFF334155), Color(0xFF64748B)),
-        icon = Icons.Rounded.GraphicEq
-    ),
-    SearchCategoryItem(
-        title = "说唱嘻哈",
-        subtitle = "节拍与街头律动",
-        queryKeyword = "说唱",
-        gradientColors = listOf(Color(0xFFEA580C), Color(0xFFF59E0B)),
-        icon = Icons.Rounded.Whatshot
-    ),
-    SearchCategoryItem(
-        title = "轻松治愈",
-        subtitle = "专注与静心睡眠",
-        queryKeyword = "轻音乐",
-        gradientColors = listOf(Color(0xFF0F766E), Color(0xFF2DD4BF)),
-        icon = Icons.Rounded.NightsStay
-    ),
-    SearchCategoryItem(
-        title = "经典怀旧",
-        subtitle = "岁月的回响金曲",
-        queryKeyword = "经典老歌",
-        gradientColors = listOf(Color(0xFFC2410C), Color(0xFFF59E0B)),
-        icon = Icons.Rounded.Radio
-    ),
-    SearchCategoryItem(
-        title = "动漫游戏",
-        subtitle = "二次元与原声大碟",
-        queryKeyword = "ACG",
-        gradientColors = listOf(Color(0xFFDB2777), Color(0xFFF472B6)),
-        icon = Icons.Rounded.AutoAwesome
-    ),
-    SearchCategoryItem(
-        title = "电音派对",
-        subtitle = "低音冲击与舞池",
-        queryKeyword = "电音",
-        gradientColors = listOf(Color(0xFF1D4ED8), Color(0xFF60A5FA)),
-        icon = Icons.Rounded.PlayArrow
-    )
-)
+import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 private data class SearchUiSlice(
     val onlineSearchResults: ImmutableList<OnlineSearchResultItem> = persistentListOf(),
     val onlineSearchPlatform: OnlineSearchPlatform = OnlineSearchPlatform.NETEASE,
     val onlineSearchLoading: Boolean = false,
+    val canLoadMoreOnlineSearch: Boolean = false,
     val onlineSearchError: String? = null,
     val popularSearchTerms: ImmutableList<String> = persistentListOf(),
     val searchHistory: ImmutableList<String> = persistentListOf()
@@ -218,6 +141,7 @@ fun SearchScreen(
     paddingValues: PaddingValues,
     playerViewModel: PlayerViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel(),
+    exploreCategoriesViewModel: ExploreCategoriesViewModel = hiltViewModel(),
     navController: NavController,
     onSearchBarActiveChange: (Boolean) -> Unit = {}
 ) {
@@ -231,6 +155,7 @@ fun SearchScreen(
                     onlineSearchResults = uiState.onlineSearchResults,
                     onlineSearchPlatform = uiState.onlineSearchPlatform,
                     onlineSearchLoading = uiState.onlineSearchLoading,
+                    canLoadMoreOnlineSearch = uiState.canLoadMoreOnlineSearch,
                     onlineSearchError = uiState.onlineSearchError,
                     popularSearchTerms = uiState.popularSearchTerms,
                     searchHistory = uiState.searchHistory
@@ -239,10 +164,27 @@ fun SearchScreen(
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = SearchUiSlice())
     val currentOnlinePlatform = searchUiState.onlineSearchPlatform
-    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val playerPlaybackSlice by remember(playerViewModel) {
+        playerViewModel.stablePlayerState
+            .map { it.currentSong?.id to it.isPlaying }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+    val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+    val exploreCovers by exploreCategoriesViewModel.coverMap.collectAsStateWithLifecycle()
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchInputFocusRequester = remember { FocusRequester() }
+
+    val explorePlatform = remember(currentOnlinePlatform) {
+        if (currentOnlinePlatform == OnlineSearchPlatform.QQ) {
+            OnlineBrowsePlatform.QQ
+        } else {
+            OnlineBrowsePlatform.NETEASE
+        }
+    }
+    LaunchedEffect(explorePlatform) {
+        exploreCategoriesViewModel.ensureCoversLoaded(explorePlatform)
+    }
 
     LaunchedEffect(Unit) {
         onSearchBarActiveChange(false)
@@ -256,7 +198,7 @@ fun SearchScreen(
         }
     }
 
-    // Search debouncing is centralized in SearchStateHolder.
+    // Search debouncing and deduplication are centralized in SearchStateHolder.
     LaunchedEffect(searchQuery, currentOnlinePlatform) {
         playerViewModel.performSearch(searchQuery)
     }
@@ -350,7 +292,7 @@ fun SearchScreen(
         }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. 位于圆弧顶部的搜索框与独立的平台切换按钮
+            // Search input bar & platform switcher capsule
             Spacer(modifier = Modifier.height(14.dp))
             Row(
                 modifier = Modifier
@@ -382,7 +324,6 @@ fun SearchScreen(
                     onPlatformSelected = { platform ->
                         playerViewModel.updateOnlineSearchPlatform(platform)
                     },
-                    modifier = Modifier.size(56.dp),
                     buttonColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
             }
@@ -394,13 +335,35 @@ fun SearchScreen(
                 derivedStateOf {
                     val lastVisible = searchListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                     val total = searchListState.layoutInfo.totalItemsCount
-                    total > 0 && lastVisible >= total - 2
+                    total > 0 && lastVisible >= total - 3
                 }
             }
-            LaunchedEffect(shouldLoadMore, searchQuery) {
-                if (shouldLoadMore && searchQuery.isNotBlank()) {
+            LaunchedEffect(
+                shouldLoadMore,
+                searchQuery,
+                onlineSearchResults.size,
+                searchUiState.onlineSearchLoading,
+                searchUiState.canLoadMoreOnlineSearch
+            ) {
+                if (
+                    shouldLoadMore &&
+                    searchQuery.isNotBlank() &&
+                    onlineSearchResults.isNotEmpty() &&
+                    searchUiState.canLoadMoreOnlineSearch &&
+                    !searchUiState.onlineSearchLoading
+                ) {
                     playerViewModel.loadMoreOnlineSearchResults(searchQuery)
                 }
+            }
+
+            val transientSongs = remember(onlineSearchResults) {
+                onlineSearchResults.map { it.transientSong }
+            }
+            val queueName = remember(searchQuery) {
+                searchQuery.trim()
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { "Online Search: $it" }
+                    ?: "Online Search"
             }
 
             LazyColumn(
@@ -414,18 +377,17 @@ fun SearchScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                // --- 状态 1：未输入搜索词（探索模式） ---
                 if (searchQuery.isBlank()) {
                     item(key = "search_start_content") {
                         SearchStartContent(
                             history = searchUiState.searchHistory,
                             suggestions = searchUiState.popularSearchTerms,
+                            exploreCovers = exploreCovers,
                             onSuggestionClick = { suggestion ->
+                                keyboardController?.hide()
                                 searchQuery = suggestion
                                 playerViewModel.updateSearchQuery(suggestion)
                                 playerViewModel.recordSearchHistory(suggestion)
-                                searchInputFocusRequester.requestFocus()
-                                keyboardController?.show()
                             },
                             onDeleteHistoryItem = { query ->
                                 playerViewModel.deleteSearchHistory(query)
@@ -433,53 +395,106 @@ fun SearchScreen(
                             onClearHistory = {
                                 playerViewModel.clearSearchHistory()
                             },
-                            onCategoryClick = { category ->
-                                val targetPlatform = if (currentOnlinePlatform == OnlineSearchPlatform.QQ) {
-                                    OnlineBrowsePlatform.QQ
-                                } else {
-                                    OnlineBrowsePlatform.NETEASE
-                                }
+                            onCategoryClick = { spec, resolvedTitle, resolvedSubtitle ->
                                 navController.navigateSafely(
                                     Screen.OnlineCategoryPlaylists.createRoute(
-                                        platform = targetPlatform.name,
-                                        categoryKey = category.title,
-                                        title = category.title,
-                                        subtitle = category.subtitle
+                                        platform = explorePlatform.name,
+                                        categoryKey = spec.key,
+                                        title = resolvedTitle,
+                                        subtitle = resolvedSubtitle
                                     )
                                 )
                             }
                         )
                     }
-                }
-
-                // --- 状态 2：输入了搜索词（仅搜索在线音乐） ---
-                if (searchQuery.isNotBlank()) {
-                    item(key = "search_online_results") {
-                        OnlineSearchResultsPane(
-                            results = onlineSearchResults,
-                            searchQuery = searchQuery,
-                            isLoading = searchUiState.onlineSearchLoading,
-                            errorMessage = searchUiState.onlineSearchError,
-                            playerViewModel = playerViewModel,
-                            currentPlayingSongId = stablePlayerState.currentSong?.id,
-                            isPlaying = stablePlayerState.isPlaying,
-                            onSongMoreOptionsClick = { song -> selectedOnlineSongForActions = song },
-                            embedded = true
-                        )
-                    }
-                    if (searchUiState.onlineSearchLoading && onlineSearchResults.isNotEmpty()) {
-                        item(key = "search_online_loading_more") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
+                } else {
+                    when {
+                        searchUiState.onlineSearchLoading && onlineSearchResults.isEmpty() -> {
+                            item(key = "search_online_loading") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator()
+                                }
+                            }
+                        }
+                        searchUiState.onlineSearchError != null && onlineSearchResults.isEmpty() -> {
+                            item(key = "search_online_error") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 48.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = searchUiState.onlineSearchError.orEmpty()
+                                            .ifBlank { stringResource(R.string.search_online_error) },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.error,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { playerViewModel.performSearch(searchQuery, force = true) },
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(stringResource(R.string.auth_web_retry_action))
+                                    }
+                                }
+                            }
+                        }
+                        onlineSearchResults.isEmpty() -> {
+                            item(key = "search_online_empty") {
+                                EmptySearchResults(
+                                    searchQuery = searchQuery,
+                                    colorScheme = MaterialTheme.colorScheme
                                 )
+                            }
+                        }
+                        else -> {
+                            item(key = "search_online_top_spacer") {
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+                            itemsIndexed(
+                                items = onlineSearchResults,
+                                key = { index, item -> "online_${item.song.id}_${item.platform.name}_$index" },
+                                contentType = { _, _ -> "online_search_song" }
+                            ) { _, item ->
+                                OnlineSearchResultRow(
+                                    item = item,
+                                    searchQuery = searchQuery,
+                                    transientSongs = transientSongs,
+                                    queueName = queueName,
+                                    playerViewModel = playerViewModel,
+                                    currentPlayingSongId = playerPlaybackSlice.first,
+                                    isPlaying = playerPlaybackSlice.second,
+                                    onSongMoreOptionsClick = { song -> selectedOnlineSongForActions = song }
+                                )
+                            }
+                            if (searchUiState.onlineSearchLoading) {
+                                item(key = "search_online_loading_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 16.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -489,8 +504,11 @@ fun SearchScreen(
     }
 
     selectedOnlineSongForActions?.let { onlineSong ->
+        val isFavorite = playerViewModel.transientFavoriteSongId(onlineSong)
+            ?.let { it in favoriteSongIds } == true
         OnlineSongActionsSheet(
             song = onlineSong,
+            isFavorite = isFavorite,
             onDismiss = { selectedOnlineSongForActions = null },
             onPlay = {
                 playerViewModel.recordSearchHistory(searchQuery)
@@ -540,11 +558,10 @@ fun SearchScreen(
     }
 }
 
-// Material 3 间距规范体系：基于 8.dp 栅格体系
-private val SearchSectionSpacing = 24.dp        // M3 Large Spacing: 板块与板块之间的垂直间距（拉大呼吸感）
-private val SearchTitleToContentSpacing = 10.dp // M3 Medium-Small Spacing: 标题到内容之间的间距
-private val SearchChipSpacing = 8.dp           // M3 Compact Spacing: 胶囊芯片行距与列距
-private val SearchCardGridSpacing = 10.dp      // M3 Small Spacing: 分类彩色大卡片网格缝隙
+private val SearchSectionSpacing = 24.dp
+private val SearchTitleToContentSpacing = 12.dp
+private val SearchChipSpacing = 8.dp
+private val SearchCardGridSpacing = 10.dp
 
 @Composable
 fun SearchPlatformSwitcher(
@@ -568,17 +585,27 @@ fun SearchPlatformSwitcher(
             shape = CircleShape,
             color = buttonColor,
             contentColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .height(56.dp)
+                .widthIn(min = 66.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 14.dp)
             ) {
                 SearchPlatformIcon(
                     platform = currentPlatform,
                     contentDescription = "切换平台",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -644,7 +671,6 @@ fun SearchPlatformIcon(
     )
 }
 
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchScreenSearchBar(
@@ -676,7 +702,9 @@ private fun SearchScreenSearchBar(
                     Text(
                         text = stringResource(R.string.search_placeholder),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 leadingIcon = {
@@ -710,8 +738,7 @@ private fun SearchScreenSearchBar(
         },
         expanded = false,
         onExpandedChange = {},
-        modifier = modifier
-            .clip(RoundedCornerShape(28.dp)),
+        modifier = modifier.clip(RoundedCornerShape(28.dp)),
         colors = SearchBarDefaults.colors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             dividerColor = Color.Transparent,
@@ -793,19 +820,8 @@ private val DarkTrendingThemes = listOf(
     )
 )
 
-// 热门搜索胶囊色彩分布序列：打散相邻芯片与上下两行间的对角关联，消除斜向条纹感，呈现自然随机的糖果色分布
-private val TRENDING_COLOR_SEQUENCE = intArrayOf(
-    0, // 1: 经典蓝
-    2, // 2: 玫瑰粉
-    1, // 3: 薄荷绿
-    4, // 4: 暖琥珀
-    3, // 5: 丁香紫
-    5, // 6: 碧海青
-    4, // 7: 暖琥珀
-    0, // 8: 经典蓝
-    2, // 9: 玫瑰粉
-    1  // 10: 薄荷绿
-)
+// Shuffle candy palette distribution across adjacent chips and the two rows.
+private val TRENDING_COLOR_SEQUENCE = intArrayOf(0, 2, 1, 4, 3, 5, 4, 0, 2, 1)
 
 @Composable
 private fun TrendingChip(
@@ -858,80 +874,116 @@ private fun TrendingChip(
 }
 
 @Composable
-private fun CategoryCard(
-    category: SearchCategoryItem,
+private fun ExploreCategoryCard(
+    spec: ExploreCategorySpec,
+    coverUrls: List<String>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val gradientBrush = remember(category.gradientColors) {
-        Brush.linearGradient(
-            colors = category.gradientColors
-        )
+    val style = resolveExploreCategoryStyle(spec.tone)
+    val shape = remember { AbsoluteSmoothCornerShape(20.dp, 60) }
+    val gradientBrush = remember(style.containerStart, style.containerEnd) {
+        Brush.linearGradient(colors = listOf(style.containerStart, style.containerEnd))
     }
 
     Box(
         modifier = modifier
-            .height(96.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .heightIn(min = 104.dp)
+            .clip(shape)
             .background(gradientBrush)
             .clickable(onClick = onClick)
     ) {
-        // 顶部微弱透光层（营造果冻/玻璃般通透光感）
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.16f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
+                .matchParentSize()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
-            Icon(
-                imageVector = category.icon,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.22f),
-                modifier = Modifier
-                    .size(56.dp)
-                    .align(Alignment.BottomEnd)
-                    .graphicsLayer {
-                        rotationZ = -14f
-                        translationX = 12.dp.toPx()
-                        translationY = 14.dp.toPx()
+            // Right-side visual: real angled cover art collage when loaded, soft icon watermark fallback
+            if (coverUrls.isNotEmpty()) {
+                val artShape = remember { AbsoluteSmoothCornerShape(12.dp, 60) }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 6.dp, y = 8.dp)
+                        .size(width = 68.dp, height = 62.dp)
+                ) {
+                    if (coverUrls.size > 1) {
+                        SmartImage(
+                            model = coverUrls[1],
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            targetSize = SmartImageCompactListTargetSize,
+                            shape = artShape,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .align(Alignment.TopStart)
+                                .graphicsLayer { rotationZ = -9f }
+                                .clip(artShape)
+                        )
                     }
-            )
+                    Surface(
+                        shape = artShape,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                        ),
+                        modifier = Modifier
+                            .size(54.dp)
+                            .align(Alignment.BottomEnd)
+                            .graphicsLayer { rotationZ = 8f }
+                            .shadow(4.dp, artShape, clip = false)
+                    ) {
+                        SmartImage(
+                            model = coverUrls.first(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            targetSize = SmartImageCompactListTargetSize,
+                            shape = artShape,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 6.dp, y = 6.dp)
+                        .clip(CircleShape)
+                        .background(style.badgeBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = spec.icon,
+                        contentDescription = null,
+                        tint = style.accentColor.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .size(24.dp)
+                            .graphicsLayer { rotationZ = -10f }
+                    )
+                }
+            }
 
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .fillMaxWidth(0.82f)
+                    .fillMaxWidth(0.66f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = category.title,
+                    text = stringResource(spec.titleRes),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.5.sp
+                        fontWeight = FontWeight.Bold
                     ),
-                    color = Color.White,
-                    maxLines = 1,
+                    color = style.titleColor,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = category.subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 12.sp
-                    ),
-                    color = Color.White.copy(alpha = 0.88f),
+                    text = stringResource(spec.subtitleRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = style.subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -973,10 +1025,11 @@ private fun SearchSectionHeader(
 private fun SearchStartContent(
     history: List<String>,
     suggestions: List<String>,
+    exploreCovers: Map<String, List<String>>,
     onSuggestionClick: (String) -> Unit,
     onDeleteHistoryItem: (String) -> Unit,
     onClearHistory: () -> Unit,
-    onCategoryClick: (SearchCategoryItem) -> Unit
+    onCategoryClick: (ExploreCategorySpec, String, String) -> Unit
 ) {
     var showClearDialog by remember { mutableStateOf(false) }
 
@@ -1016,53 +1069,48 @@ private fun SearchStartContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .padding(top = 0.dp, bottom = 16.dp)
+            .padding(bottom = 16.dp)
     ) {
-        // --- 1. 热门搜索（置于顶部，统一规范标题栏） ---
+        // 1. Trending searches
         Column(modifier = Modifier.fillMaxWidth()) {
             SearchSectionHeader(
-                title = stringResource(R.string.search_popular_title)
+                title = stringResource(R.string.search_popular_title),
+                modifier = Modifier.padding(horizontal = 14.dp)
             )
 
             Spacer(modifier = Modifier.height(SearchTitleToContentSpacing))
 
-            val terms = suggestions.take(10)
+            val terms = remember(suggestions) { suggestions.take(10) }
             val half = (terms.size + 1) / 2
-            val row1 = terms.take(half)
-            val row2 = terms.drop(half)
+            val row1 = remember(terms, half) { terms.take(half) }
+            val row2 = remember(terms, half) { terms.drop(half) }
 
-            // 两行独立横滑，行间距与列间距统一为 SearchChipSpacing (8.dp)
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(SearchChipSpacing)
             ) {
-                // 第一行独立横滑
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(SearchChipSpacing)
                 ) {
-                    row1.forEachIndexed { i, term ->
+                    itemsIndexed(row1, key = { idx, term -> "trend_r1_${idx}_$term" }) { index, term ->
                         TrendingChip(
-                            rank = i + 1,
+                            rank = index + 1,
                             term = term,
                             onClick = { onSuggestionClick(term) }
                         )
                     }
                 }
-                // 第二行独立横滑
                 if (row2.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(SearchChipSpacing)
                     ) {
-                        row2.forEachIndexed { i, term ->
+                        itemsIndexed(row2, key = { idx, term -> "trend_r2_${idx}_$term" }) { index, term ->
                             TrendingChip(
-                                rank = i + half + 1,
+                                rank = index + half + 1,
                                 term = term,
                                 onClick = { onSuggestionClick(term) }
                             )
@@ -1072,14 +1120,15 @@ private fun SearchStartContent(
             }
         }
 
-        // --- 2. 搜索历史（置于热门搜索下方，单行展示，字号胶囊尺寸与热门一致） ---
+        // 2. Search history
         if (history.isNotEmpty()) {
-            val displayedHistory = remember(history) { history.take(5) }
+            val displayedHistory = remember(history) { history.take(8) }
             Spacer(modifier = Modifier.height(SearchSectionSpacing))
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 SearchSectionHeader(
                     title = stringResource(R.string.search_history_title),
+                    modifier = Modifier.padding(horizontal = 14.dp),
                     action = {
                         IconButton(
                             onClick = { showClearDialog = true },
@@ -1097,41 +1146,39 @@ private fun SearchStartContent(
 
                 Spacer(modifier = Modifier.height(SearchTitleToContentSpacing))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(SearchChipSpacing)
                 ) {
-                    displayedHistory.forEach { historyItem ->
+                    items(displayedHistory, key = { "history_$it" }) { historyItem ->
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable { onSuggestionClick(historyItem) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(start = 17.dp, top = 10.5.dp, bottom = 10.5.dp, end = 12.dp),
+                                modifier = Modifier.padding(start = 14.dp, top = 5.dp, bottom = 5.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = historyItem,
                                     style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontSize = 15.sp,
                                         platformStyle = PlatformTextStyle(includeFontPadding = false)
                                     ),
                                     fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = 180.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(2.dp))
                                 Box(
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
                                         .clickable { onDeleteHistoryItem(historyItem) },
                                     contentAlignment = Alignment.Center
@@ -1140,7 +1187,7 @@ private fun SearchStartContent(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = stringResource(R.string.search_history_delete_single),
                                         modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                     )
                                 }
                             }
@@ -1150,20 +1197,22 @@ private fun SearchStartContent(
             }
         }
 
-        // --- 3. 探索分类（统一规范标题栏） ---
-        // 板块间距统一为 SearchSectionSpacing
+        // 3. Explore Categories (Artwork-backed Style Cards)
         Spacer(modifier = Modifier.height(SearchSectionSpacing))
 
         Column(modifier = Modifier.fillMaxWidth()) {
             SearchSectionHeader(
-                title = stringResource(R.string.search_categories_title)
+                title = stringResource(R.string.search_categories_title),
+                modifier = Modifier.padding(horizontal = 14.dp)
             )
 
             Spacer(modifier = Modifier.height(SearchTitleToContentSpacing))
 
-            val categoryRows = remember { SEARCH_CATEGORIES.chunked(2) }
+            val categoryRows = remember { EXPLORE_STYLE_CATEGORIES.chunked(2) }
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(SearchCardGridSpacing)
             ) {
                 categoryRows.forEach { rowPair ->
@@ -1172,9 +1221,12 @@ private fun SearchStartContent(
                         horizontalArrangement = Arrangement.spacedBy(SearchCardGridSpacing)
                     ) {
                         rowPair.forEach { category ->
-                            CategoryCard(
-                                category = category,
-                                onClick = { onCategoryClick(category) },
+                            val resolvedTitle = stringResource(category.titleRes)
+                            val resolvedSubtitle = stringResource(category.subtitleRes)
+                            ExploreCategoryCard(
+                                spec = category,
+                                coverUrls = exploreCovers[category.key].orEmpty(),
+                                onClick = { onCategoryClick(category, resolvedTitle, resolvedSubtitle) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -1228,124 +1280,9 @@ fun EmptySearchResults(searchQuery: String, colorScheme: ColorScheme) {
 }
 
 @Composable
-fun OnlineSearchResultsPane(
-    results: List<OnlineSearchResultItem>,
-    searchQuery: String,
-    isLoading: Boolean,
-    errorMessage: String?,
-    playerViewModel: PlayerViewModel,
-    currentPlayingSongId: String?,
-    isPlaying: Boolean,
-    onSongMoreOptionsClick: (TransientOnlineSong) -> Unit,
-    embedded: Boolean = false
-) {
-    val localDensity = LocalDensity.current
-    val transientSongs = remember(results) { results.map { it.transientSong } }
-    val queueName = remember(searchQuery) {
-        searchQuery.trim()
-            .takeIf { it.isNotEmpty() }
-            ?.let { "Online Search: $it" }
-            ?: "Online Search"
-    }
-    val imePadding = WindowInsets.ime.getBottom(localDensity).dp
-    val systemBarPaddingBottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + 94.dp
-
-    when {
-        searchQuery.isBlank() -> {
-            Spacer(modifier = Modifier.fillMaxSize())
-        }
-        isLoading && results.isEmpty() -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        }
-        errorMessage != null && results.isEmpty() -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = errorMessage.ifBlank { stringResource(R.string.search_online_error) },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-        results.isEmpty() -> {
-            EmptySearchResults(
-                searchQuery = searchQuery,
-                colorScheme = MaterialTheme.colorScheme
-            )
-        }
-        else -> {
-            val resultContent: @Composable () -> Unit = {
-                results.forEach { item ->
-                    OnlineSearchResultRow(
-                        item = item,
-                        transientSongs = transientSongs,
-                        queueName = queueName,
-                        playerViewModel = playerViewModel,
-                        currentPlayingSongId = currentPlayingSongId,
-                        isPlaying = isPlaying,
-                        onSongMoreOptionsClick = onSongMoreOptionsClick
-                    )
-                }
-            }
-            if (embedded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    resultContent()
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(
-                            RoundedCornerShape(
-                                topStart = 28.dp,
-                                topEnd = 28.dp
-                            )
-                        ),
-                    contentPadding = PaddingValues(
-                        top = 8.dp,
-                        bottom = if (imePadding <= 8.dp) (MiniPlayerHeight + systemBarPaddingBottom) else imePadding
-                    )
-                ) {
-                    items(
-                        count = results.size,
-                        key = { index -> "online_${results[index].song.id}_${results[index].platform.name}" },
-                        contentType = { "online_search_song" }
-                    ) { index ->
-                        OnlineSearchResultRow(
-                            item = results[index],
-                            transientSongs = transientSongs,
-                            queueName = queueName,
-                            playerViewModel = playerViewModel,
-                            currentPlayingSongId = currentPlayingSongId,
-                            isPlaying = isPlaying,
-                            onSongMoreOptionsClick = onSongMoreOptionsClick
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun OnlineSearchResultRow(
     item: OnlineSearchResultItem,
+    searchQuery: String,
     transientSongs: List<TransientOnlineSong>,
     queueName: String,
     playerViewModel: PlayerViewModel,
@@ -1369,7 +1306,7 @@ private fun OnlineSearchResultRow(
             containerColorOverride = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f),
             onMoreOptionsClick = { onSongMoreOptionsClick(item.transientSong) },
             onClick = {
-                playerViewModel.recordSearchHistory(item.song.title)
+                playerViewModel.recordSearchHistory(searchQuery)
                 val playbackQueue = if (transientSongs.any { it.song.id == song.id }) {
                     transientSongs
                 } else {

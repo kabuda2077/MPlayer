@@ -464,8 +464,6 @@
     <string name="settings_exp_lyrics_blur_title">歌词背景模糊</string>
     <string name="settings_exp_lyrics_blur_subtitle">对非当前播放歌词行应用高斯模糊效果。</string>
     <string name="settings_exp_lyrics_blur_strength_title">模糊强度</string>
-    <string name="settings_exp_lyrics_blur_strength_subtitle">调整模糊效果的强度。</string>
-    <string name="settings_exp_lyrics_blur_strength_value">%1$.1fx</string>
     <string name="settings_exp_step1_delay_header">第 1 步 · 选择要延迟的内容</string>
     <string name="settings_exp_delay_everything_title">延迟所有内容</string>
     <string name="settings_exp_delay_everything_subtitle">在面板背景完全展开之前，保留所有播放器内容。</string>
@@ -499,7 +497,6 @@
     <string name="settings_exp_drag_release_bypass">拖动释放模式会绕过阈值和关闭行为。交换仅在面板拖动手势结束时发生。</string>
     <string name="settings_exp_transparent_placeholders_title">使占位图透明</string>
     <string name="settings_exp_transparent_placeholders_subtitle">占位图保留其布局空间，但变为不可见。</string>
-    <string name="settings_exp_visual_quality">视觉质量</string>
     <string name="settings_exp_album_art_resolution">专辑封面分辨率</string>
     <string name="settings_exp_album_art_quality_low_line">低 (256px) - 更好的性能</string>
     <string name="settings_exp_album_art_quality_medium_line">中等 (512px) - 均衡</string>
@@ -595,10 +592,16 @@
     <string name="accounts_stat_active">活跃</string>
     <string name="accounts_stat_available">可用</string>
     <string name="accounts_status_connected">已连接</string>
+    <string name="accounts_connected_fallback">账号已连接</string>
+    <string name="accounts_action_sync">同步</string>
+    <string name="accounts_syncing_status">同步中</string>
+    <string name="accounts_syncing_playlists">正在同步歌单…</string>
+    <string name="accounts_synced_playlists_single">已同步 1 个歌单</string>
+    <string name="accounts_synced_playlists_count">已同步 %1$d 个歌单</string>
+    <string name="accounts_sync_success_toast">%1$s同步完成：%2$d 个歌单，%3$d 首歌曲</string>
+    <string name="accounts_sync_failed_toast">%1$s同步失败：%2$s</string>
     <string name="accounts_action_open_service">打开服务</string>
     <string name="accounts_logging_out_status">正在登出…</string>
-    <string name="accounts_no_linked_title">尚未关联任何账户</string>
-    <string name="accounts_no_linked_subtitle">连接一个提供商即可在此界面对其进行管理。</string>
     <string name="accounts_connect_service">连接 %1$s</string>
     <string name="accounts_available_services">可关联服务</string>
     <string name="accounts_netease_desc">同步红心歌曲与自建歌单</string>

@@ -26,13 +26,19 @@ class OnlineRecommendationRepositoryImpl @Inject constructor(
 ) : OnlineRecommendationRepository {
     private companion object {
         const val CACHE_TTL_MS = 15 * 60 * 1000L
+        const val DETAIL_CACHE_TTL_MS = 10 * 60 * 1000L
+        const val MAX_DETAIL_CACHE_ENTRIES = 30
         const val STALE_CACHE_TTL_MS = 24 * 60 * 60 * 1000L
     }
 
     private data class CachedPage(val page: RecommendationPage, val storedAt: Long)
+    private data class CachedDetail<T>(val value: T, val storedAt: Long)
 
     private val providers: List<OnlineRecommendationProvider> = listOf(neteaseProvider, qqMusicProvider)
     private val cache = ConcurrentHashMap<OnlineBrowsePlatform, CachedPage>()
+    private val playlistCache = ConcurrentHashMap<String, CachedDetail<RemotePlaylistDetail>>()
+    private val chartCache = ConcurrentHashMap<String, CachedDetail<RemoteChartDetail>>()
+    private val sectionCache = ConcurrentHashMap<String, CachedDetail<List<TransientOnlineSong>>>()
     private val refreshMutexes = OnlineBrowsePlatform.entries.associateWith { Mutex() }
 
     override fun warmupCache() {
@@ -45,13 +51,8 @@ class OnlineRecommendationRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun getCachedPage(platform: OnlineBrowsePlatform): RecommendationPage? {
-        val inMemory = cache[platform]?.page
-        if (inMemory != null) return inMemory
-        return cacheStore.read(platform)?.let {
-            CachedPage(it.page, it.storedAt).also { restored -> cache[platform] = restored }.page
-        }
-    }
+    override fun getCachedPage(platform: OnlineBrowsePlatform): RecommendationPage? =
+        cache[platform]?.page
 
     override suspend fun refresh(
         platform: OnlineBrowsePlatform,
@@ -77,6 +78,10 @@ class OnlineRecommendationRepositoryImpl @Inject constructor(
             val result = provider.loadHomePage(forceRefresh = force) { page ->
                 currentCoroutineContext().ensureActive()
                 latestPartial = page
+                if (!page.isStale && page.sections.isNotEmpty()) {
+                    cache[platform] = CachedPage(page, System.currentTimeMillis())
+                    cacheStore.write(page)
+                }
                 onPartialPage(page)
             }
             currentCoroutineContext().ensureActive()
@@ -99,25 +104,65 @@ class OnlineRecommendationRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun loadPlaylist(reference: RemotePlaylistReference): Result<RemotePlaylistDetail> =
-        providerFor(reference.platform).fold(
-            onSuccess = { it.loadPlaylist(reference) },
+    override suspend fun loadPlaylist(reference: RemotePlaylistReference): Result<RemotePlaylistDetail> {
+        val key = "${reference.platform.name}:${reference.remoteId}"
+        val now = System.currentTimeMillis()
+        playlistCache[key]?.takeIf { now - it.storedAt < DETAIL_CACHE_TTL_MS }?.let {
+            return Result.success(it.value)
+        }
+        return providerFor(reference.platform).fold(
+            onSuccess = { provider ->
+                provider.loadPlaylist(reference).onSuccess { detail ->
+                    trimCacheIfNeeded(playlistCache)
+                    playlistCache[key] = CachedDetail(detail, System.currentTimeMillis())
+                }
+            },
             onFailure = { Result.failure(it) }
         )
+    }
 
-    override suspend fun loadChart(reference: RemoteChartReference): Result<RemoteChartDetail> =
-        providerFor(reference.platform).fold(
-            onSuccess = { it.loadChart(reference) },
+    override suspend fun loadChart(reference: RemoteChartReference): Result<RemoteChartDetail> {
+        val key = "${reference.platform.name}:${reference.remoteId}"
+        val now = System.currentTimeMillis()
+        chartCache[key]?.takeIf { now - it.storedAt < DETAIL_CACHE_TTL_MS }?.let {
+            return Result.success(it.value)
+        }
+        return providerFor(reference.platform).fold(
+            onSuccess = { provider ->
+                provider.loadChart(reference).onSuccess { detail ->
+                    trimCacheIfNeeded(chartCache)
+                    chartCache[key] = CachedDetail(detail, System.currentTimeMillis())
+                }
+            },
             onFailure = { Result.failure(it) }
         )
+    }
 
     override suspend fun loadSection(
         platform: OnlineBrowsePlatform,
         sectionId: String
-    ): Result<List<TransientOnlineSong>> = providerFor(platform).fold(
-        onSuccess = { it.loadSection(sectionId) },
-        onFailure = { Result.failure(it) }
-    )
+    ): Result<List<TransientOnlineSong>> {
+        val key = "${platform.name}:$sectionId"
+        val now = System.currentTimeMillis()
+        sectionCache[key]?.takeIf { now - it.storedAt < DETAIL_CACHE_TTL_MS }?.let {
+            return Result.success(it.value)
+        }
+        return providerFor(platform).fold(
+            onSuccess = { provider ->
+                provider.loadSection(sectionId).onSuccess { songs ->
+                    trimCacheIfNeeded(sectionCache)
+                    sectionCache[key] = CachedDetail(songs, System.currentTimeMillis())
+                }
+            },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    private fun <T> trimCacheIfNeeded(map: ConcurrentHashMap<String, CachedDetail<T>>) {
+        if (map.size < MAX_DETAIL_CACHE_ENTRIES) return
+        val oldestKey = map.entries.minByOrNull { it.value.storedAt }?.key ?: return
+        map.remove(oldestKey)
+    }
 
     private fun providerFor(platform: OnlineBrowsePlatform): Result<OnlineRecommendationProvider> =
         providers.firstOrNull { it.platform == platform }

@@ -74,8 +74,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -98,6 +101,7 @@ import com.theveloper.pixelplay.presentation.components.LibraryHeaderScaffold
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.ShimmerBox
 import com.theveloper.pixelplay.presentation.components.SmartImage
+import com.theveloper.pixelplay.presentation.components.resolveMainScreenBottomGradientHeight
 import com.theveloper.pixelplay.presentation.navigation.Screen
 import com.theveloper.pixelplay.presentation.navigation.navigateSafely
 import com.theveloper.pixelplay.presentation.online.OnlineBrowseViewModel
@@ -116,6 +120,8 @@ fun OnlineBrowseScreen(
     viewModel: OnlineBrowseViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
+    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode)
     val dm = LocalPixelPlayDarkTheme.current
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val headerColor = primaryContainer.copy(alpha = 0.4f)
@@ -125,6 +131,17 @@ fun OnlineBrowseScreen(
             Color.Transparent
         )
     )
+    val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
+    val bottomGradientBrush = remember(surfaceLowest) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.Transparent,
+                0.2f to Color.Transparent,
+                0.8f to surfaceLowest,
+                1.0f to surfaceLowest
+            )
+        )
+    }
 
     LibraryHeaderScaffold(
         gradientBrush = gradient,
@@ -134,12 +151,12 @@ fun OnlineBrowseScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "在线",
+                        text = stringResource(R.string.online_browse_title),
                         modifier = Modifier.padding(start = 8.dp),
                         fontFamily = GoogleSansRounded,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary,
-                        fontSize = 38.sp,
+                        fontSize = 40.sp,
                         letterSpacing = 1.sp
                     )
                 },
@@ -166,7 +183,15 @@ fun OnlineBrowseScreen(
                 )
             )
         },
-        bottomOverlay = {}
+        bottomOverlay = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .height(bottomGradientHeight)
+                    .background(brush = bottomGradientBrush)
+            )
+        }
     ) {
         Crossfade(
             targetState = Pair(state.isLoading && state.pages.isEmpty(), state.pages.isEmpty() && state.error != null),
@@ -332,68 +357,74 @@ private fun RecommendationPageContent(
 ) {
     var selectedPlatformFilter by rememberSaveable { mutableStateOf<OnlineBrowsePlatform?>(null) }
 
-    val allDailyTiles = buildList<RecommendationTile> {
-        pages.forEach { page ->
-            page.sections
-                .filter { it.kind == RecommendationSectionKind.DAILY_SONGS }
-                .filter { it.items.any { item -> item is RecommendationSongItem } }
-                .forEach { add(SectionTile(page, it)) }
+    val allDailyTiles = remember(pages, loadingPlatforms, platformErrors) {
+        buildList<RecommendationTile> {
+            pages.forEach { page ->
+                page.sections
+                    .filter { it.kind == RecommendationSectionKind.DAILY_SONGS }
+                    .filter { it.items.any { item -> item is RecommendationSongItem } }
+                    .forEach { add(SectionTile(page, it)) }
 
-            // QQ's Daily 30 is returned by Home Feed as a playlist card
-            page.sections
-                .flatMap { it.items }
-                .filterIsInstance<RemotePlaylistReference>()
-                .filter(::isQqDaily30)
-                .forEach { add(PlaylistTile(page, it)) }
-        }
-        OnlineBrowsePlatform.entries.forEach { platform ->
-            val hasDailyTile = any { tile ->
-                when (tile) {
-                    is SectionTile -> tile.page.platform == platform
-                    is PlaylistTile -> tile.page.platform == platform
-                    is PendingDailyTile -> tile.platform == platform
+                // QQ's Daily 30 is returned by Home Feed as a playlist card
+                page.sections
+                    .flatMap { it.items }
+                    .filterIsInstance<RemotePlaylistReference>()
+                    .filter(::isQqDaily30)
+                    .forEach { add(PlaylistTile(page, it)) }
+            }
+            OnlineBrowsePlatform.entries.forEach { platform ->
+                val hasDailyTile = any { tile ->
+                    when (tile) {
+                        is SectionTile -> tile.page.platform == platform
+                        is PlaylistTile -> tile.page.platform == platform
+                        is PendingDailyTile -> tile.platform == platform
+                    }
+                }
+                if (!hasDailyTile && (platform in loadingPlatforms || platform in platformErrors)) {
+                    add(PendingDailyTile(platform, failed = platform in platformErrors))
                 }
             }
-            if (!hasDailyTile && (platform in loadingPlatforms || platform in platformErrors)) {
-                add(PendingDailyTile(platform, failed = platform in platformErrors))
+        }.distinctBy { it.key }.sortedBy { tile ->
+            when (tile) {
+                is SectionTile -> tile.page.platform.ordinal
+                is PlaylistTile -> tile.page.platform.ordinal
+                is PendingDailyTile -> tile.platform.ordinal
             }
-        }
-    }.distinctBy { it.key }.sortedBy { tile ->
-        when (tile) {
-            is SectionTile -> tile.page.platform.ordinal
-            is PlaylistTile -> tile.page.platform.ordinal
-            is PendingDailyTile -> tile.platform.ordinal
         }
     }
 
-    val allPlaylistTiles = buildList<RecommendationTile> {
-        OnlineBrowsePlatform.entries.forEach { platform ->
-            pages.filter { it.platform == platform }.forEach { page ->
-                page.sections
-                    .filter { it.kind == RecommendationSectionKind.NEW_SONGS }
-                    .filter { it.items.any { item -> item is RecommendationSongItem } }
-                    .forEach { add(SectionTile(page, it)) }
-            }
-
-            pages.flatMap { page ->
-                page.sections.flatMap { section ->
-                    section.items
-                        .filterIsInstance<RemotePlaylistReference>()
-                        .filter { it.platform == platform && !isQqDaily30(it) }
-                        .map { PlaylistTile(page, it) }
+    val allPlaylistTiles = remember(pages) {
+        buildList<RecommendationTile> {
+            OnlineBrowsePlatform.entries.forEach { platform ->
+                pages.filter { it.platform == platform }.forEach { page ->
+                    page.sections
+                        .filter { it.kind == RecommendationSectionKind.NEW_SONGS }
+                        .filter { it.items.any { item -> item is RecommendationSongItem } }
+                        .forEach { add(SectionTile(page, it)) }
                 }
-            }
-                .distinctBy { it.playlist.remoteId }
-                .take(5)
-                .forEach { add(it) }
-        }
-    }.distinctBy { it.key }.take(10)
 
-    val allCharts = pages.flatMap { page ->
-        page.sections.flatMap { section ->
-            section.items.filterIsInstance<RemoteChartReference>().map { page to it }
-        }
-    }.distinctBy { "${it.first.platform.name}_${it.second.remoteId}" }
+                pages.flatMap { page ->
+                    page.sections.flatMap { section ->
+                        section.items
+                            .filterIsInstance<RemotePlaylistReference>()
+                            .filter { it.platform == platform && !isQqDaily30(it) }
+                            .map { PlaylistTile(page, it) }
+                    }
+                }
+                    .distinctBy { it.playlist.remoteId }
+                    .take(5)
+                    .forEach { add(it) }
+            }
+        }.distinctBy { it.key }.take(10)
+    }
+
+    val allCharts = remember(pages) {
+        pages.flatMap { page ->
+            page.sections.flatMap { section ->
+                section.items.filterIsInstance<RemoteChartReference>().map { page to it }
+            }
+        }.distinctBy { "${it.first.platform.name}_${it.second.remoteId}" }
+    }
 
     // Platform filtering
     val dailyTiles = remember(allDailyTiles, selectedPlatformFilter) {
@@ -463,7 +494,7 @@ private fun RecommendationPageContent(
             ) {
                 // 1. Daily Recommendation Banner Carousel (Card format, swipe to switch platforms, no title)
                 if (dailyTiles.isNotEmpty()) {
-                    item(key = "daily_section_pager_${dailyTiles.size}") {
+                    item(key = "daily_section_pager") {
                         DailyRecommendationPager(
                             tiles = dailyTiles,
                             loadingPlayTileKey = loadingPlayTileKey,
@@ -565,17 +596,21 @@ private fun OnlineActionBar(
         label = "refresh_rotation"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "refresh_infinite")
-    val spinningAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "refresh_spin"
-    )
-    val rotationAngle = if (isRefreshing) spinningAngle else animatedRotation
+    val rotationAngle = if (isRefreshing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "refresh_infinite")
+        val spinningAngle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "refresh_spin"
+        )
+        spinningAngle
+    } else {
+        animatedRotation
+    }
 
     Row(
         modifier = modifier
@@ -1236,25 +1271,30 @@ private fun RecommendationChartCard(
                                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                 modifier = Modifier.width(18.dp)
                             )
+                            val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+                            val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
                             Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = onSurfaceColor)) {
+                                        append(track.title)
+                                    }
+                                    if (track.artist.isNotBlank()) {
+                                        withStyle(
+                                            SpanStyle(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                color = onSurfaceVariantColor
+                                            )
+                                        ) {
+                                            append(" - ${track.artist}")
+                                        }
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                                color = MaterialTheme.colorScheme.onSurface
+                                modifier = Modifier.weight(1f)
                             )
-                            if (track.artist.isNotBlank()) {
-                                Text(
-                                    text = " - ${track.artist}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
                     }
                 } else {

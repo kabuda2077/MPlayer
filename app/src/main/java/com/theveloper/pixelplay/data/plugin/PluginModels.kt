@@ -10,11 +10,10 @@ enum class PluginSource(
 ) {
     NETEASE("wy", "netease", "网易云", setOf("wy", "netease", "163", "163music", "neteasecloud")),
     KUGOU("kg", "kugou", "酷狗", setOf("kg", "kugou")),
-    KUWO("kw", "kuwo", "酷我", setOf("kw", "kuwo")),
     QQ_MUSIC("tx", "qqmusic", "QQ音乐", setOf("tx", "qq", "qqmusic"));
 
     companion object {
-        val fallbackPriority = listOf(NETEASE, KUGOU, KUWO, QQ_MUSIC)
+        val fallbackPriority = listOf(NETEASE, KUGOU, QQ_MUSIC)
 
         fun fromAlias(value: String?): PluginSource? {
             val normalized = value?.trim()?.lowercase() ?: return null

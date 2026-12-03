@@ -8,6 +8,7 @@ import androidx.work.workDataOf
 import com.theveloper.pixelplay.data.plugin.PluginAudioSourceResolver
 import com.theveloper.pixelplay.data.plugin.PluginStreamRequestHeaders
 import com.theveloper.pixelplay.data.stream.CloudStreamSecurity
+import com.theveloper.pixelplay.data.stream.OnlineAudioCacheManager
 import com.theveloper.pixelplay.data.worker.SyncManager
 import com.theveloper.pixelplay.utils.PlaybackTrace
 import com.theveloper.pixelplay.utils.PlaybackTraceContext
@@ -18,10 +19,13 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,9 +39,17 @@ class DownloadWorker @AssistedInject constructor(
     private val publicStore: PublicAudioDownloadStore,
     private val metadataWriter: OnlineAudioMetadataWriter,
     private val pluginResolver: PluginAudioSourceResolver,
+    private val onlineAudioCacheManager: OnlineAudioCacheManager,
+    private val concurrencyLimiter: DownloadConcurrencyLimiter,
     private val okHttpClient: OkHttpClient,
     private val syncManager: SyncManager
 ) : CoroutineWorker(appContext, workerParams) {
+
+    private val downloadClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .readTimeout(DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val contentUri = inputData.getString(KEY_CONTENT_URI) ?: return@withContext Result.failure()
@@ -56,76 +68,119 @@ class DownloadWorker @AssistedInject constructor(
         var tempDownloadFile: File? = null
 
         try {
-            downloadDao.updateStatus(
-                contentUri = contentUri,
-                status = DownloadStatus.DOWNLOADING,
-                progress = 0f,
-                updatedAt = System.currentTimeMillis(),
-                errorMessage = null
-            )
-            setProgress(workDataOf(KEY_PROGRESS to 0))
-
-            val stream = pluginResolver.resolve(
-                source = target.source,
-                platformSongId = target.platformSongId,
-                traceContext = traceContext
-            )
-            if (!CloudStreamSecurity.isSafeRemoteStreamUrl(
-                    url = stream.url,
-                    allowedHostSuffixes = emptySet(),
-                    allowHttpForAllowedHosts = true,
-                    allowHttpWithoutHostAllowlist = true
+            concurrencyLimiter.semaphore.withPermit {
+                downloadDao.updateStatus(
+                    contentUri = contentUri,
+                    status = DownloadStatus.DOWNLOADING,
+                    progress = 0f,
+                    updatedAt = System.currentTimeMillis(),
+                    errorMessage = null
                 )
-            ) {
-                return@withContext fail(contentUri, "插件返回了无效音源")
-            }
+                setProgress(workDataOf(KEY_PROGRESS to 0))
 
-            val requestBuilder = PluginStreamRequestHeaders.applyTo(
-                builder = Request.Builder().url(stream.url),
-                headers = stream.headers
-            )
-            okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-                if (response.code != 200) {
-                    return@withContext fail(contentUri, "下载请求失败：HTTP ${response.code}")
-                }
-                val contentType = response.header("Content-Type")
-                if (!CloudStreamSecurity.isSupportedAudioContentType(contentType)) {
-                    return@withContext fail(contentUri, "下载内容不是音频")
-                }
-                val contentLengthHeader = response.header("Content-Length")
-                if (!CloudStreamSecurity.isAcceptableContentLength(contentLengthHeader)) {
-                    return@withContext fail(contentUri, "音频文件过大")
-                }
-
-                val body = response.body
-                val expectedBytes = contentLengthHeader?.toLongOrNull()
-                    ?: body.contentLength().takeIf { it > 0L }
-                if (expectedBytes != null && expectedBytes > CloudStreamSecurity.MAX_STREAM_CONTENT_LENGTH_BYTES) {
-                    return@withContext fail(contentUri, "音频文件过大")
-                }
-
-                val responseMimeType = publicStore.normalizeMimeType(contentType, stream.mimeType)
-                val extension = publicStore.extensionForMimeType(responseMimeType)
-                val tempFile = File.createTempFile(
-                    "mplayer_download_",
-                    ".$extension",
-                    applicationContext.cacheDir
+                val cachedAudio = onlineAudioCacheManager.get(
+                    pluginResolver.cacheKey(target.source, target.platformSongId)
                 )
-                tempDownloadFile = tempFile
 
-                val actualSize = FileOutputStream(tempFile).use { output ->
-                    writeBodyToOutputStream(
-                        contentUri = contentUri,
-                        expectedBytes = expectedBytes,
-                        input = body.byteStream(),
-                        output = output
+                val actualSize: Long
+                val responseMimeType: String
+                val streamFallbackMimeType: String?
+                val actualQuality: String?
+                val actualSource: String
+
+                if (cachedAudio != null) {
+                    responseMimeType = publicStore.normalizeMimeType(cachedAudio.mimeType, null)
+                    streamFallbackMimeType = cachedAudio.mimeType
+                    actualQuality = cachedAudio.quality
+                    actualSource = "cache"
+                    val extension = publicStore.extensionForMimeType(responseMimeType)
+                    val tempFile = File.createTempFile(
+                        "mplayer_download_",
+                        ".$extension",
+                        applicationContext.cacheDir
                     )
+                    tempDownloadFile = tempFile
+                    cachedAudio.file.copyTo(tempFile, overwrite = true)
+                    actualSize = tempFile.length()
+                    downloadDao.updateProgress(
+                        contentUri = contentUri,
+                        progress = 0.99f,
+                        sizeBytes = actualSize,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    setProgress(workDataOf(KEY_PROGRESS to 99))
+                } else {
+                    val stream = pluginResolver.resolve(
+                        source = target.source,
+                        platformSongId = target.platformSongId,
+                        traceContext = traceContext
+                    )
+                    if (!CloudStreamSecurity.isSafeRemoteStreamUrl(
+                            url = stream.url,
+                            allowedHostSuffixes = emptySet(),
+                            allowHttpForAllowedHosts = true,
+                            allowHttpWithoutHostAllowlist = true
+                        )
+                    ) {
+                        return@withPermit fail(contentUri, "插件返回了无效音源")
+                    }
+
+                    val requestBuilder = PluginStreamRequestHeaders.applyTo(
+                        builder = Request.Builder().url(stream.url),
+                        headers = stream.headers
+                    )
+                    val downloadResult = downloadClient.newCall(requestBuilder.build()).execute().use { response ->
+                        if (response.code != 200) {
+                            return@withPermit fail(contentUri, "下载请求失败：HTTP ${response.code}")
+                        }
+                        val contentType = response.header("Content-Type")
+                        if (!CloudStreamSecurity.isSupportedAudioContentType(contentType)) {
+                            return@withPermit fail(contentUri, "下载内容不是音频")
+                        }
+                        val contentLengthHeader = response.header("Content-Length")
+                        if (!CloudStreamSecurity.isAcceptableContentLength(contentLengthHeader)) {
+                            return@withPermit fail(contentUri, "音频文件过大")
+                        }
+
+                        val body = response.body
+                        val expectedBytes = contentLengthHeader?.toLongOrNull()
+                            ?: body.contentLength().takeIf { it > 0L }
+                        if (expectedBytes != null && expectedBytes > CloudStreamSecurity.MAX_STREAM_CONTENT_LENGTH_BYTES) {
+                            return@withPermit fail(contentUri, "音频文件过大")
+                        }
+
+                        val mimeType = publicStore.normalizeMimeType(contentType, stream.mimeType)
+                        val extension = publicStore.extensionForMimeType(mimeType)
+                        val tempFile = File.createTempFile(
+                            "mplayer_download_",
+                            ".$extension",
+                            applicationContext.cacheDir
+                        )
+                        tempDownloadFile = tempFile
+
+                        val downloadedBytes = FileOutputStream(tempFile).use { output ->
+                            writeBodyToOutputStream(
+                                contentUri = contentUri,
+                                expectedBytes = expectedBytes,
+                                input = body.byteStream(),
+                                output = output
+                            )
+                        }
+
+                        if (expectedBytes != null && expectedBytes > 0L && downloadedBytes != expectedBytes) {
+                            return@withPermit fail(contentUri, "下载文件不完整")
+                        }
+                        Triple(downloadedBytes, mimeType, stream)
+                    }
+                    actualSize = downloadResult.first
+                    responseMimeType = downloadResult.second
+                    streamFallbackMimeType = downloadResult.third.mimeType
+                    actualQuality = downloadResult.third.quality
+                    actualSource = downloadResult.third.source.orEmpty()
                 }
 
-                if (expectedBytes != null && expectedBytes > 0L && actualSize != expectedBytes) {
-                    return@withContext fail(contentUri, "下载文件不完整")
-                }
-
+                val tempFile = tempDownloadFile
+                    ?: return@withPermit fail(contentUri, "下载文件丢失")
                 val sniffedMimeType = AudioFormatSniffer.detectMimeType(tempFile)
                 val normalizedMimeType = sniffedMimeType?.let { publicStore.normalizeMimeType(it, responseMimeType) }
                     ?: responseMimeType
@@ -142,7 +197,7 @@ class DownloadWorker @AssistedInject constructor(
                 val pending = publicStore.createPending(
                     entity = entity,
                     mimeType = normalizedMimeType,
-                    fallbackMimeType = stream.mimeType
+                    fallbackMimeType = streamFallbackMimeType
                 )
                 pendingPublicDownload = pending
                 publicStore.openOutputStream(pending).use { output ->
@@ -158,7 +213,7 @@ class DownloadWorker @AssistedInject constructor(
                     contentUri = contentUri,
                     sizeBytes = committedSize,
                     mimeType = pending.mimeType,
-                    actualQuality = stream.quality,
+                    actualQuality = actualQuality,
                     filePath = null,
                     publicUri = pending.uri.toString(),
                     relativePath = pending.relativePath,
@@ -174,23 +229,25 @@ class DownloadWorker @AssistedInject constructor(
                     traceContext.requestId,
                     traceContext.mediaId,
                     target.source.lxSource,
-                    stream.source.orEmpty(),
+                    actualSource,
                     target.platformSongId,
-                    stream.quality.orEmpty(),
+                    actualQuality.orEmpty(),
                     committedSize,
                     pending.uri
                 )
                 Result.success()
-        }
-    } catch (e: CancellationException) {
-            pendingPublicDownload?.let { publicStore.delete(it.uri.toString()) }
-            downloadDao.updateStatus(
-                contentUri = contentUri,
-                status = DownloadStatus.CANCELED,
-                progress = 0f,
-                updatedAt = System.currentTimeMillis(),
-                errorMessage = null
-            )
+            }
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                pendingPublicDownload?.let { publicStore.delete(it.uri.toString()) }
+                downloadDao.updateStatus(
+                    contentUri = contentUri,
+                    status = DownloadStatus.CANCELED,
+                    progress = 0f,
+                    updatedAt = System.currentTimeMillis(),
+                    errorMessage = null
+                )
+            }
             throw e
         } catch (e: Exception) {
             pendingPublicDownload?.let { publicStore.delete(it.uri.toString()) }
@@ -236,7 +293,9 @@ class DownloadWorker @AssistedInject constructor(
                     0f
                 }
                 val progressPercent = (progress * 100).toInt()
-                if (now - lastProgressAt >= PROGRESS_UPDATE_INTERVAL_MS || progressPercent != lastProgressPercent) {
+                if ((now - lastProgressAt >= PROGRESS_UPDATE_INTERVAL_MS && progressPercent != lastProgressPercent) ||
+                    lastProgressPercent == -1
+                ) {
                     lastProgressAt = now
                     lastProgressPercent = progressPercent
                     downloadDao.updateProgress(
@@ -284,5 +343,6 @@ class DownloadWorker @AssistedInject constructor(
         const val KEY_PROGRESS = "progress"
         const val KEY_ERROR = "error"
         private const val PROGRESS_UPDATE_INTERVAL_MS = 500L
+        private const val DOWNLOAD_READ_TIMEOUT_SECONDS = 30L
     }
 }

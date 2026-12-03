@@ -1,8 +1,6 @@
 package com.theveloper.pixelplay.presentation.viewmodel
 
 import androidx.compose.runtime.Immutable
-import com.theveloper.pixelplay.data.model.Album
-import com.theveloper.pixelplay.data.model.Artist
 import com.theveloper.pixelplay.data.model.FolderSource
 import com.theveloper.pixelplay.data.model.MusicFolder
 import com.theveloper.pixelplay.data.model.Song
@@ -16,14 +14,12 @@ import kotlinx.collections.immutable.persistentListOf
 
 @Immutable
 data class PlayerUiState(
-    // val allSongs: ImmutableList<Song> = persistentListOf(), // REMOVED
     val currentPlaybackQueue: ImmutableList<Song> = persistentListOf(),
     val currentQueueSourceName: String = "All Songs",
-    // val albums: ImmutableList<Album> = persistentListOf(), // REMOVED
-    // val artists: ImmutableList<Artist> = persistentListOf(), // REMOVED
     val onlineSearchResults: ImmutableList<OnlineSearchResultItem> = persistentListOf(),
     val onlineSearchPlatform: OnlineSearchPlatform = OnlineSearchPlatform.NETEASE,
     val onlineSearchLoading: Boolean = false,
+    val canLoadMoreOnlineSearch: Boolean = false,
     val onlineSearchError: String? = null,
     val librarySearchResults: ImmutableList<SearchResultItem> = persistentListOf(),
     val librarySearchLoading: Boolean = false,
@@ -35,7 +31,6 @@ data class PlayerUiState(
     val isLoadingInitialSongs: Boolean = true,
     val isLoadingLibrary: Boolean = true,
     val filteredSongs: ImmutableList<Song> = persistentListOf(), // For search filtering within lists
-    val isFiltering: Boolean = false,
     val showDismissUndoBar: Boolean = false,
     val dismissedSong: Song? = null,
     val dismissedQueue: ImmutableList<Song> = persistentListOf(),
@@ -61,7 +56,6 @@ data class PlayerUiState(
     val currentFolderSortOption: SortOption = SortOption.FolderNameAZ,
     val folderBackGestureNavigationEnabled: Boolean = true,
     val currentSongSortOption: SortOption = SortOption.SongTitleAZ,
-    // val songCount: Int = 0, // REMOVED
     val isGeneratingAiMetadata: Boolean = false,
     val searchQuery: String = "",
     val isSyncingLibrary: Boolean = false,

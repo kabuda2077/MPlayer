@@ -46,7 +46,6 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.theveloper.pixelplay.R
 import com.theveloper.pixelplay.data.ai.SongMetadata
-import com.theveloper.pixelplay.data.download.DownloadTarget
 import com.theveloper.pixelplay.data.media.CoverArtUpdate
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.presentation.viewmodel.SongInfoBottomSheetViewModel
@@ -226,18 +225,11 @@ fun SongInfoBottomSheet(
                 onAddToQueue = onAddToQueue,
                 onAddNextToQueue = onAddNextToQueue,
                 onAddToPlaylist = onAddToPlayList,
-                onDownload = {
-                    if (onDownload != null) {
-                        onDownload()
-                    } else {
-                        val target = DownloadTarget.fromSong(song)
-                        if (target != null) {
-                            Toast.makeText(context, "下载任务已提交", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "该歌曲已在本地设备", Toast.LENGTH_SHORT).show()
-                        }
+                onDownload = onDownload?.let { handler ->
+                    {
+                        handler()
+                        onDismiss()
                     }
-                    onDismiss()
                 }
             )
 

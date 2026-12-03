@@ -36,7 +36,6 @@ class PluginPlatformCandidateResolver @Inject constructor(
                 PluginSource.NETEASE -> searchNetease(song)
                 PluginSource.QQ_MUSIC -> searchQq(song)
                 PluginSource.KUGOU -> searchKugou(song)
-                PluginSource.KUWO -> searchKuwo(song)
             }
         }.onFailure { throwable ->
             Timber.w(throwable, "Plugin candidate search failed source=%s title=%s", source.lxSource, song.title)
@@ -199,39 +198,10 @@ class PluginPlatformCandidateResolver @Inject constructor(
         return candidates
     }
 
-    private fun searchKuwo(song: Song): List<PluginPlatformCandidate> {
-        val candidates = mutableListOf<PluginPlatformCandidate>()
-        for (keyword in searchKeywords(song)) {
-            val encodedKeyword = URLEncoder.encode(keyword, "UTF-8")
-            val url = "http://search.kuwo.cn/r.s?client=kt&all=$encodedKeyword&pn=0&rn=10&uid=794762570&ver=kwplayer_ar_9.2.2.1&vipver=1&show_copyright_off=1&newver=1&ft=music&cluster=0&strategy=2012&encoding=utf8&rformat=json&vermerge=1&mobi=1&issubtitle=1"
-            val root = JSONObject(executeTextRequest(url))
-            val list = root.optJSONArray("abslist") ?: continue
-            for (index in 0 until list.length()) {
-                val item = list.optJSONObject(index) ?: continue
-                val id = normalizeCandidateId(item.opt("MUSICRID")) ?: continue
-                val title = item.optString("SONGNAME")
-                val artist = item.optString("ARTIST")
-                val album = item.optString("ALBUM")
-                val duration = item.optLong("DURATION", 0L).let { if (it > 0L) it * 1000L else song.duration }
-                matchCandidate(
-                    song = song,
-                    source = PluginSource.KUWO,
-                    id = id,
-                    title = title,
-                    artist = artist,
-                    album = album,
-                    durationMs = duration
-                )?.let(candidates::add)
-            }
-        }
-        return candidates
-    }
-
     private fun executeTextRequest(url: String): String {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json,text/plain,*/*")
-            .header("Referer", "https://www.kuwo.cn/")
             .build()
         return okHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {

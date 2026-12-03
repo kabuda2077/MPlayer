@@ -1,6 +1,7 @@
 package com.theveloper.pixelplay.data.stream
 
 import android.content.Context
+import com.theveloper.pixelplay.di.AppScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
@@ -8,7 +9,9 @@ import java.security.MessageDigest
 import java.util.Properties
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,9 +28,18 @@ data class OnlineAudioCacheEntry(
 )
 
 @Singleton
-class OnlineAudioCacheManager @Inject constructor(
-    @ApplicationContext private val context: Context
+class OnlineAudioCacheManager private constructor(
+    private val context: Context,
+    private val appScope: CoroutineScope?,
+    @Suppress("UNUSED_PARAMETER") internalInit: Boolean
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @AppScope appScope: CoroutineScope
+    ) : this(context, appScope, true)
+
+    constructor(context: Context) : this(context, null, false)
     @Volatile
     var configuredCacheLimitMb: Int = DEFAULT_CACHE_LIMIT_MB
 
@@ -73,10 +85,7 @@ class OnlineAudioCacheManager @Inject constructor(
 
         val metadata = readMetadata(metadataFile) ?: return@withContext null
         val now = System.currentTimeMillis()
-        metadata.setProperty(KEY_LAST_ACCESSED, now.toString())
-        runCatching { writeMetadata(metadataFile, metadata) }
         audioFile.setLastModified(now)
-        metadataFile.setLastModified(now)
 
         OnlineAudioCacheEntry(
             key = cacheKey,
@@ -199,6 +208,9 @@ class OnlineAudioCacheManager @Inject constructor(
             setProperty(KEY_LAST_ACCESSED, now.toString())
         }
         writeMetadata(metadataFile, metadata)
+        appScope?.launch {
+            cleanCacheIfNeeded()
+        }
     }
 
     private fun cacheEntriesInternal(): List<OnlineAudioCacheEntry> {
@@ -206,13 +218,14 @@ class OnlineAudioCacheManager @Inject constructor(
             ?.mapNotNull { file ->
                 val hash = file.name.removeSuffix(AUDIO_SUFFIX)
                 val metadata = readMetadata(metadataFile(hash)) ?: return@mapNotNull null
+                val metadataAccessed = metadata.getProperty(KEY_LAST_ACCESSED)?.toLongOrNull() ?: 0L
                 OnlineAudioCacheEntry(
                     key = metadata.getProperty(KEY_CACHE_KEY).orEmpty(),
                     file = file,
                     mimeType = metadata.getProperty(KEY_MIME_TYPE).orEmpty(),
                     size = file.length(),
                     createdAt = metadata.getProperty(KEY_CREATED_AT)?.toLongOrNull() ?: file.lastModified(),
-                    lastAccessed = metadata.getProperty(KEY_LAST_ACCESSED)?.toLongOrNull() ?: file.lastModified(),
+                    lastAccessed = maxOf(metadataAccessed, file.lastModified()),
                     quality = metadata.getProperty(KEY_QUALITY)?.takeIf { it.isNotBlank() }
                 )
             }
@@ -285,7 +298,6 @@ class OnlineAudioCacheManager @Inject constructor(
         fun commit() {
             if (closed) return
             closed = true
-            runCatching { output.fd.sync() }
             output.close()
             if (writtenBytes == expectedBytes) {
                 manager.commit(cacheKey, hash, tempFile, expectedBytes, mimeType, source, quality)

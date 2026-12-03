@@ -27,13 +27,13 @@ class PluginAudioSourceResolver @Inject constructor(
     private val streamVerifier: PluginStreamVerifier,
     @param:AppScope private val appScope: CoroutineScope
 ) {
-    private val preferredQuality = MutableStateFlow(PluginQuality.HIGH)
+    private val preferredQualities = MutableStateFlow<Map<PluginSource, PluginQuality>>(emptyMap())
     private val recentFailures = ConcurrentHashMap<String, CachedFailure>()
 
     init {
         appScope.launch {
-            userPreferencesRepository.audioSourcePluginPreferredQualityFlow.collect { quality ->
-                preferredQuality.value = quality
+            userPreferencesRepository.audioSourcePluginPreferredQualitiesFlow.collect { qualities ->
+                preferredQualities.value = qualities
             }
         }
     }
@@ -42,15 +42,16 @@ class PluginAudioSourceResolver @Inject constructor(
         source: PluginSource,
         platformSongId: String,
         requestedQuality: PluginQuality? = null,
+        songHint: Song? = null,
         traceContext: PlaybackTraceContext? = null
     ): ResolvedStream {
         val plugin = pluginRepository.ensureEnabledPluginLoaded()
         val state = pluginRepository.runtimeState.value
         if (!state.initialized) throw PluginResolveException.InitFailed(state.errorMessage)
 
-        val preferredQuality = requestedQuality ?: preferredQuality.value
         val sources = sourceAttemptOrder(source)
-        val failureKey = buildFailureKey(plugin.id, source, platformSongId, preferredQuality, sources)
+        val targetQuality = requestedQuality ?: preferredQualityFor(source)
+        val failureKey = buildFailureKey(plugin.id, source, platformSongId, targetQuality, sources)
         recentFailures[failureKey]?.let { cached ->
             val ageMs = System.currentTimeMillis() - cached.timestampMs
             if (ageMs < FAILURE_CACHE_MS) {
@@ -60,110 +61,115 @@ class PluginAudioSourceResolver @Inject constructor(
             }
         }
 
-        val originalSong = songFor(source, platformSongId)
+        val originalSong = songHint ?: songFor(source, platformSongId)
         var lastFailure: PluginResolveException? = null
         var bestLowerQualityStream: ResolvedStream? = null
 
-        for (quality in chooseQualityCandidates(preferredQuality)) {
-            for (targetSource in sources) {
-                if (!state.capabilities.supports(targetSource)) {
-                    logDebug(
-                        "Plugin source skipped unsupported source=${targetSource.lxSource} " +
-                            "origin=${source.lxSource} id=$platformSongId"
-                    )
-                    continue
-                }
-                if (quality !in state.capabilities.qualitiesFor(targetSource)) {
-                    logDebug(
-                        "Plugin source skipped unsupported quality source=${targetSource.lxSource} " +
-                            "quality=${quality.lxQuality} id=$platformSongId"
-                    )
-                    continue
-                }
+        val attemptPlan = buildAttemptPlan(
+            sources = sources,
+            targetQuality = targetQuality
+        )
+        for (attempt in attemptPlan) {
+            val targetSource = attempt.targetSource
+            val quality = attempt.quality
+            val targetPreferredQuality = attempt.targetPreferredQuality
+            if (!state.capabilities.supports(targetSource)) {
+                logDebug(
+                    "Plugin source skipped unsupported source=${targetSource.lxSource} " +
+                        "origin=${source.lxSource} id=$platformSongId"
+                )
+                continue
+            }
+            if (quality !in state.capabilities.qualitiesFor(targetSource)) {
+                logDebug(
+                    "Plugin source skipped unsupported quality source=${targetSource.lxSource} " +
+                        "quality=${quality.lxQuality} id=$platformSongId"
+                )
+                continue
+            }
 
-                val candidates = candidatesForTarget(
-                    originalSong = originalSong,
+            val candidates = candidatesForTarget(
+                originalSong = originalSong,
+                originalSource = source,
+                targetSource = targetSource,
+                platformSongId = platformSongId
+            )
+            if (candidates.isEmpty()) {
+                logDebug(
+                    "Plugin source no candidate origin=${source.lxSource} target=${targetSource.lxSource} " +
+                        "quality=${quality.lxQuality} id=$platformSongId"
+                )
+                continue
+            }
+
+            for (candidate in candidates) {
+                logAttempt(
+                    stage = "plugin_attempt",
+                    traceContext = traceContext,
+                    originSource = source,
+                    targetSource = targetSource,
+                    quality = quality,
+                    candidate = candidate
+                )
+                val info = buildMusicInfo(
+                    song = originalSong,
                     originalSource = source,
                     targetSource = targetSource,
-                    platformSongId = platformSongId
+                    platformSongId = platformSongId,
+                    candidate = candidate
                 )
-                if (candidates.isEmpty()) {
-                    logDebug(
-                        "Plugin source no candidate origin=${source.lxSource} target=${targetSource.lxSource} " +
-                            "quality=${quality.lxQuality} id=$platformSongId"
+                try {
+                    val stream = requestCandidateStream(
+                        pluginId = plugin.id,
+                        originalSource = source,
+                        originalPlatformSongId = platformSongId,
+                        targetSource = targetSource,
+                        quality = quality,
+                        preferredQuality = targetPreferredQuality,
+                        info = info,
+                        candidate = candidate
                     )
-                    continue
-                }
-
-                for (candidate in candidates) {
+                    streamVerifier.verify(stream)
                     logAttempt(
-                        stage = "plugin_attempt",
+                        stage = "plugin_verified",
                         traceContext = traceContext,
                         originSource = source,
                         targetSource = targetSource,
                         quality = quality,
                         candidate = candidate
                     )
-                    val info = buildMusicInfo(
-                        song = originalSong,
-                        originalSource = source,
-                        targetSource = targetSource,
-                        platformSongId = platformSongId,
-                        candidate = candidate
+                    val effectiveQuality = PluginQuality.fromAlias(stream.quality) ?: quality
+                    if (effectiveQuality.rank >= quality.rank) {
+                        recentFailures.remove(failureKey)
+                        return stream
+                    }
+                    bestLowerQualityStream = pickBetterStream(bestLowerQualityStream, stream)
+                    logDebug(
+                        "Plugin returned lower quality origin=${source.lxSource} target=${targetSource.lxSource} " +
+                            "id=${candidate.id} request=${quality.lxQuality} returned=${stream.quality.orEmpty()}"
                     )
-                    try {
-                        val stream = requestCandidateStream(
-                            pluginId = plugin.id,
-                            originalSource = source,
-                            originalPlatformSongId = platformSongId,
-                            targetSource = targetSource,
-                            quality = quality,
-                            preferredQuality = preferredQuality,
-                            info = info,
-                            candidate = candidate
-                        )
-                        streamVerifier.verify(stream)
-                        logAttempt(
-                            stage = "plugin_verified",
-                            traceContext = traceContext,
-                            originSource = source,
-                            targetSource = targetSource,
-                            quality = quality,
-                            candidate = candidate
-                        )
-                        val effectiveQuality = PluginQuality.fromAlias(stream.quality) ?: quality
-                        if (effectiveQuality.rank >= quality.rank) {
-                            recentFailures.remove(failureKey)
-                            return stream
-                        }
-                        bestLowerQualityStream = pickBetterStream(bestLowerQualityStream, stream)
-                        logDebug(
-                            "Plugin returned lower quality origin=${source.lxSource} target=${targetSource.lxSource} " +
-                                "id=${candidate.id} request=${quality.lxQuality} returned=${stream.quality.orEmpty()}"
-                        )
-                    } catch (e: PluginResolveException) {
-                        lastFailure = e
-                        Timber.tag(PlaybackTrace.LOG_TAG).w(
-                            "stage=plugin_failed requestId=%s mediaId=%s origin=%s target=%s quality=%s candidate=%s reason=%s",
-                            traceContext?.requestId,
-                            traceContext?.mediaId,
-                            source.lxSource,
-                            targetSource.lxSource,
-                            quality.lxQuality,
-                            candidate.id,
-                            e.message
-                        )
-                        if (e is PluginResolveException.InvalidAudioSource) {
-                            Timber.w(
-                                "Plugin stream rejected origin=${source.lxSource} target=${targetSource.lxSource} " +
-                                    "id=${candidate.id} quality=${quality.lxQuality} reason=${e.message}"
-                            )
-                        }
-                        logDebug(
-                            "Plugin musicUrl failed origin=${source.lxSource} target=${targetSource.lxSource} " +
-                                "id=${candidate.id} quality=${quality.lxQuality} score=${candidate.matchScore} error=${e.message}"
+                } catch (e: PluginResolveException) {
+                    lastFailure = e
+                    Timber.tag(PlaybackTrace.LOG_TAG).w(
+                        "stage=plugin_failed requestId=%s mediaId=%s origin=%s target=%s quality=%s candidate=%s reason=%s",
+                        traceContext?.requestId,
+                        traceContext?.mediaId,
+                        source.lxSource,
+                        targetSource.lxSource,
+                        quality.lxQuality,
+                        candidate.id,
+                        e.message
+                    )
+                    if (e is PluginResolveException.InvalidAudioSource) {
+                        Timber.w(
+                            "Plugin stream rejected origin=${source.lxSource} target=${targetSource.lxSource} " +
+                                "id=${candidate.id} quality=${quality.lxQuality} reason=${e.message}"
                         )
                     }
+                    logDebug(
+                        "Plugin musicUrl failed origin=${source.lxSource} target=${targetSource.lxSource} " +
+                            "id=${candidate.id} quality=${quality.lxQuality} score=${candidate.matchScore} error=${e.message}"
+                    )
                 }
             }
         }
@@ -188,9 +194,12 @@ class PluginAudioSourceResolver @Inject constructor(
         requestedQuality: PluginQuality? = null
     ): String {
         val pluginId = pluginRepository.runtimeState.value.pluginId ?: "none"
-        val quality = requestedQuality ?: preferredQuality.value
+        val quality = requestedQuality ?: preferredQualityFor(source)
         return "$pluginId:${source.lxSource}:$platformSongId:${quality.lxQuality}"
     }
+
+    private fun preferredQualityFor(source: PluginSource): PluginQuality =
+        preferredQualities.value[source] ?: PluginQuality.HIGH
 
     private suspend fun requestCandidateStream(
         pluginId: String,
@@ -313,9 +322,6 @@ class PluginAudioSourceResolver @Inject constructor(
             .filter { it in PluginSource.fallbackPriority }
             .distinct()
 
-    private fun chooseQualityCandidates(requested: PluginQuality): List<PluginQuality> =
-        PluginQuality.preferenceOrder.dropWhile { it != requested }.ifEmpty { listOf(requested) }
-
     private fun pickBetterStream(current: ResolvedStream?, next: ResolvedStream): ResolvedStream =
         when {
             current == null -> next
@@ -330,10 +336,10 @@ class PluginAudioSourceResolver @Inject constructor(
         pluginId: String,
         source: PluginSource,
         platformSongId: String,
-        requestedQuality: PluginQuality,
+        targetQuality: PluginQuality,
         sources: List<PluginSource>
     ): String =
-        "$pluginId:${source.lxSource}:$platformSongId:${requestedQuality.lxQuality}:${sources.joinToString(",") { it.lxSource }}"
+        "$pluginId:${source.lxSource}:$platformSongId:${targetQuality.lxQuality}:${sources.joinToString(",") { it.lxSource }}"
 
     private fun logDebug(message: String) {
         if (BuildConfig.DEBUG) Timber.d(message)
@@ -367,7 +373,33 @@ class PluginAudioSourceResolver @Inject constructor(
         val timestampMs: Long
     )
 
-    private companion object {
+    internal data class QualitySourceAttempt(
+        val targetSource: PluginSource,
+        val quality: PluginQuality,
+        val targetPreferredQuality: PluginQuality
+    )
+
+    internal companion object {
         const val FAILURE_CACHE_MS = 30_000L
+
+        internal fun buildAttemptPlan(
+            sources: List<PluginSource>,
+            targetQuality: PluginQuality
+        ): List<QualitySourceAttempt> {
+            val qualityCandidates = PluginQuality.preferenceOrder
+                .dropWhile { it != targetQuality }
+                .ifEmpty { listOf(targetQuality) }
+            val attempts = ArrayList<QualitySourceAttempt>(sources.size * qualityCandidates.size)
+            for (quality in qualityCandidates) {
+                for (targetSource in sources) {
+                    attempts += QualitySourceAttempt(
+                        targetSource = targetSource,
+                        quality = quality,
+                        targetPreferredQuality = targetQuality
+                    )
+                }
+            }
+            return attempts
+        }
     }
 }

@@ -11,7 +11,7 @@ class PluginModelsTest {
         assertThat(MediaSourceClassifier.pluginSource("netease://123")).isEqualTo(PluginSource.NETEASE)
         assertThat(MediaSourceClassifier.pluginSource("qqmusic://abc")).isEqualTo(PluginSource.QQ_MUSIC)
         assertThat(MediaSourceClassifier.pluginSource("kugou://hash")).isEqualTo(PluginSource.KUGOU)
-        assertThat(MediaSourceClassifier.pluginSource("kuwo://123")).isEqualTo(PluginSource.KUWO)
+        assertThat(MediaSourceClassifier.pluginSource("kuwo://123")).isNull()
         assertThat(MediaSourceClassifier.pluginSource("file:///music/a.mp3")).isNull()
         assertThat(MediaSourceClassifier.pluginSource("unsupported://123")).isNull()
         assertThat(MediaSourceClassifier.isDownloadable("unsupported://123")).isFalse()

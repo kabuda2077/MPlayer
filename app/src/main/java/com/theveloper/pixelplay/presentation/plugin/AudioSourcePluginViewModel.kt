@@ -14,6 +14,7 @@ import com.theveloper.pixelplay.data.plugin.PluginQuality
 import com.theveloper.pixelplay.data.plugin.PluginRepository
 import com.theveloper.pixelplay.data.plugin.PluginRuntimeState
 import com.theveloper.pixelplay.data.plugin.PluginResolveException
+import com.theveloper.pixelplay.data.plugin.PluginSource
 import com.theveloper.pixelplay.data.preferences.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -28,7 +29,7 @@ import kotlinx.coroutines.launch
 data class AudioSourcePluginUiState(
     val plugins: List<PluginEntity> = emptyList(),
     val runtimeState: PluginRuntimeState = PluginRuntimeState(),
-    val preferredQuality: PluginQuality = PluginQuality.HIGH,
+    val preferredQualities: Map<PluginSource, PluginQuality> = emptyMap(),
     val busy: Boolean = false,
     val message: String? = null,
     val pendingUpdate: PluginUpdateCandidate? = null
@@ -47,9 +48,9 @@ class AudioSourcePluginViewModel @Inject constructor(
     private val pluginSettingsState = combine(
         pluginRepository.observePlugins(),
         pluginRepository.runtimeState,
-        userPreferencesRepository.audioSourcePluginPreferredQualityFlow
-    ) { plugins, runtimeState, preferredQualityValue ->
-        PluginSettingsData(plugins, runtimeState, preferredQualityValue)
+        userPreferencesRepository.audioSourcePluginPreferredQualitiesFlow
+    ) { plugins, runtimeState, preferredQualitiesValue ->
+        PluginSettingsData(plugins, runtimeState, preferredQualitiesValue)
     }
 
     val uiState: StateFlow<AudioSourcePluginUiState> = combine(
@@ -58,11 +59,11 @@ class AudioSourcePluginViewModel @Inject constructor(
         message,
         pendingUpdate
     ) { pluginSettings, busyValue, messageValue, updateValue ->
-        val (plugins, runtimeState, preferredQualityValue) = pluginSettings
+        val (plugins, runtimeState, preferredQualitiesValue) = pluginSettings
         AudioSourcePluginUiState(
             plugins = plugins,
             runtimeState = runtimeState,
-            preferredQuality = preferredQualityValue,
+            preferredQualities = preferredQualitiesValue,
             busy = busyValue,
             message = messageValue,
             pendingUpdate = updateValue
@@ -97,7 +98,7 @@ class AudioSourcePluginViewModel @Inject constructor(
             runBusy("检查更新失败") {
                 pendingUpdate.value = null
                 pendingUpdate.value = withContext(Dispatchers.IO) { pluginRepository.checkUpdate(id, url) }
-                if (pendingUpdate.value == null) message.value = "与来源链接中的脚本一致，暂无更新"
+                if (pendingUpdate.value == null) message.value = "暂无更新"
             }
         }
     }
@@ -156,10 +157,10 @@ class AudioSourcePluginViewModel @Inject constructor(
         }
     }
 
-    fun setPreferredQuality(quality: PluginQuality) {
+    fun setPreferredQuality(source: PluginSource, quality: PluginQuality) {
         viewModelScope.launch {
-            userPreferencesRepository.setAudioSourcePluginPreferredQuality(quality)
-            message.value = "首选音质已设置为 ${quality.displayName}"
+            userPreferencesRepository.setAudioSourcePluginPreferredQuality(source, quality)
+            message.value = "${source.displayName}首选音质已设为 ${quality.displayName}"
         }
     }
 
@@ -186,6 +187,6 @@ class AudioSourcePluginViewModel @Inject constructor(
     private data class PluginSettingsData(
         val plugins: List<PluginEntity>,
         val runtimeState: PluginRuntimeState,
-        val preferredQuality: PluginQuality
+        val preferredQualities: Map<PluginSource, PluginQuality>
     )
 }

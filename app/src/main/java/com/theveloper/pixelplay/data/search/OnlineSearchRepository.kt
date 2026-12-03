@@ -72,6 +72,6 @@ class OnlineSearchRepository @Inject constructor(
 
     private companion object {
         const val DEFAULT_LIMIT = 30
-        const val POPULAR_SEARCH_LIMIT = 8
+        const val POPULAR_SEARCH_LIMIT = 10
     }
 }

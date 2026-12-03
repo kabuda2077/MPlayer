@@ -12,16 +12,14 @@ enum class MediaSourceKind(
     UNKNOWN(uriScheme = null, isOnline = false),
     NETEASE(uriScheme = "netease", isOnline = true),
     QQ_MUSIC(uriScheme = "qqmusic", isOnline = true),
-    KUGOU(uriScheme = "kugou", isOnline = true),
-    KUWO(uriScheme = "kuwo", isOnline = true)
+    KUGOU(uriScheme = "kugou", isOnline = true)
 }
 
 object MediaSourceClassifier {
     private val PLAYBACK_RESOLVABLE_KINDS = setOf(
         MediaSourceKind.NETEASE,
         MediaSourceKind.QQ_MUSIC,
-        MediaSourceKind.KUGOU,
-        MediaSourceKind.KUWO
+        MediaSourceKind.KUGOU
     )
 
     val playbackResolvableSchemes: Set<String> = PLAYBACK_RESOLVABLE_KINDS
@@ -34,7 +32,6 @@ object MediaSourceClassifier {
             "netease" -> MediaSourceKind.NETEASE
             "qqmusic" -> MediaSourceKind.QQ_MUSIC
             "kugou" -> MediaSourceKind.KUGOU
-            "kuwo" -> MediaSourceKind.KUWO
             else -> MediaSourceKind.UNKNOWN
         }
     }
@@ -52,7 +49,6 @@ object MediaSourceClassifier {
         MediaSourceKind.QQ_MUSIC -> true
 
         MediaSourceKind.KUGOU,
-        MediaSourceKind.KUWO,
         MediaSourceKind.UNKNOWN -> false
     }
 
@@ -66,7 +62,6 @@ object MediaSourceClassifier {
         MediaSourceKind.NETEASE -> PluginSource.NETEASE
         MediaSourceKind.QQ_MUSIC -> PluginSource.QQ_MUSIC
         MediaSourceKind.KUGOU -> PluginSource.KUGOU
-        MediaSourceKind.KUWO -> PluginSource.KUWO
         else -> null
     }
 
@@ -100,7 +95,6 @@ object MediaSourceClassifier {
         MediaSourceKind.NETEASE -> "Netease Music"
         MediaSourceKind.QQ_MUSIC -> "QQ Music"
         MediaSourceKind.KUGOU -> "Kugou"
-        MediaSourceKind.KUWO -> "Kuwo"
     }
 }
 

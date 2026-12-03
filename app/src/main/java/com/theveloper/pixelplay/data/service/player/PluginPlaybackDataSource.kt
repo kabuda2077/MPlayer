@@ -16,7 +16,10 @@ import com.theveloper.pixelplay.data.plugin.PluginStreamRequestHeaders
 import com.theveloper.pixelplay.data.stream.OnlineAudioCacheManager
 import com.theveloper.pixelplay.utils.MediaSourceClassifier
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import timber.log.Timber
@@ -38,6 +41,7 @@ class PluginPlaybackDataSource internal constructor(
     private var cacheWriter: OnlineAudioCacheManager.CacheWriter? = null
     private var cacheLease: PlaybackWorkBudget.Lease? = null
     private var reachedEnd = false
+    private val activeResolveJob = AtomicReference<Job?>(null)
 
     override fun addTransferListener(transferListener: TransferListener) {
         transferListeners += transferListener
@@ -56,7 +60,13 @@ class PluginPlaybackDataSource internal constructor(
         val resolution = if (needsResolution) {
             try {
                 runBlocking(Dispatchers.IO) {
-                    sourceResolver.resolve(PlaybackSourceRequest(canonical))
+                    val job = coroutineContext.job
+                    activeResolveJob.set(job)
+                    try {
+                        sourceResolver.resolve(PlaybackSourceRequest(canonical))
+                    } finally {
+                        activeResolveJob.compareAndSet(job, null)
+                    }
                 }
             } catch (error: IOException) {
                 throw error
@@ -167,6 +177,7 @@ class PluginPlaybackDataSource internal constructor(
         delegate?.responseHeaders ?: emptyMap()
 
     override fun close() {
+        activeResolveJob.getAndSet(null)?.cancel()
         closeCurrentDelegate(abortCache = !reachedEnd)
         canonicalSourceUri = null
         reachedEnd = false

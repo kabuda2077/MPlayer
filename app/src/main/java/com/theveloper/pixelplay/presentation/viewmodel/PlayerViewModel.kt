@@ -1645,6 +1645,7 @@ class PlayerViewModel @Inject constructor(
                         onlineSearchResults = search.onlineResults,
                         onlineSearchPlatform = search.onlinePlatform,
                         onlineSearchLoading = search.onlineLoading,
+                        canLoadMoreOnlineSearch = search.canLoadMoreOnline,
                         onlineSearchError = search.onlineError,
                         librarySearchResults = search.libraryResults,
                         librarySearchLoading = search.libraryLoading,
@@ -2178,9 +2179,26 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun transientFavoriteSongId(song: TransientOnlineSong): String? = when (song.source) {
+        com.theveloper.pixelplay.data.plugin.PluginSource.NETEASE ->
+            song.sourceSongId.toLongOrNull()?.let {
+                com.theveloper.pixelplay.data.repository.OnlineLibraryIds.neteaseSong(it).toString()
+            }
+        com.theveloper.pixelplay.data.plugin.PluginSource.QQ_MUSIC ->
+            com.theveloper.pixelplay.data.repository.OnlineLibraryIds.qqSong(song.sourceSongId).toString()
+        else -> null
+    }
+
     fun favoriteTransientSong(song: TransientOnlineSong) {
         if (!song.canSaveToLibrary) {
             sendToast(context.getString(R.string.search_online_save_download_required))
+            return
+        }
+        val existingId = transientFavoriteSongId(song)
+        if (existingId != null && favoriteSongIds.value.contains(existingId)) {
+            viewModelScope.launch {
+                setFavoriteStatusEverywhere(existingId, false)
+            }
             return
         }
         viewModelScope.launch {
@@ -2523,8 +2541,8 @@ class PlayerViewModel @Inject constructor(
         searchStateHolder.updateOnlineSearchPlatform(platform, searchQuery)
     }
 
-    fun performSearch(query: String) {
-        searchStateHolder.performSearch(query)
+    fun performSearch(query: String, force: Boolean = false) {
+        searchStateHolder.performSearch(query, force = force)
     }
 
     fun loadMoreOnlineSearchResults(query: String) {

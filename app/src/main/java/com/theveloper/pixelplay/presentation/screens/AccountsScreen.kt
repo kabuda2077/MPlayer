@@ -8,7 +8,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,32 +20,28 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -80,6 +77,7 @@ import com.theveloper.pixelplay.presentation.qqmusic.auth.QqMusicLoginActivity
 import com.theveloper.pixelplay.presentation.viewmodel.AccountsViewModel
 import com.theveloper.pixelplay.presentation.viewmodel.ExternalAccountUiModel
 import com.theveloper.pixelplay.presentation.viewmodel.ExternalServiceAccount
+import com.theveloper.pixelplay.ui.theme.LocalPixelPlayDarkTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -93,6 +91,30 @@ fun AccountsScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel, context) {
+        viewModel.syncEvents.collect { event ->
+            val serviceName = when (event.service) {
+                ExternalServiceAccount.NETEASE -> context.getString(R.string.auth_netease_title)
+                ExternalServiceAccount.QQ_MUSIC -> context.getString(R.string.auth_qq_title)
+            }
+            val msg = if (event.success) {
+                context.getString(
+                    R.string.accounts_sync_success_toast,
+                    serviceName,
+                    event.playlistCount,
+                    event.songCount
+                )
+            } else {
+                context.getString(
+                    R.string.accounts_sync_failed_toast,
+                    serviceName,
+                    event.errorMessage.orEmpty().ifBlank { "未知错误" }
+                )
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -196,6 +218,7 @@ fun AccountsScreen(
                 ) { account ->
                     ConnectedAccountCard(
                         account = account,
+                        onSync = { viewModel.sync(account.service) },
                         onManage = {
                             openService(
                                 context = context,
@@ -343,16 +366,29 @@ private fun HeroStatTile(
 @Composable
 private fun ConnectedAccountCard(
     account: ExternalAccountUiModel,
+    onSync: () -> Unit,
     onManage: () -> Unit,
     onLogout: () -> Unit,
     painter: androidx.compose.ui.graphics.painter.Painter? = null
 ) {
+    val isDark = LocalPixelPlayDarkTheme.current
     val statusConnected = stringResource(R.string.accounts_status_connected)
+    val syncLabel = stringResource(R.string.accounts_action_sync)
+    val syncingLabel = stringResource(R.string.accounts_syncing_status)
+    val syncingPlaylistsLabel = stringResource(R.string.accounts_syncing_playlists)
     val openService = stringResource(R.string.accounts_action_open_service)
-    val loggingOut = stringResource(R.string.accounts_logging_out_status)
     val logOut = stringResource(R.string.cloud_cd_logout)
+    val syncedPlaylistsText = if (account.syncedPlaylistCount == 1) {
+        stringResource(R.string.accounts_synced_playlists_single)
+    } else {
+        stringResource(R.string.accounts_synced_playlists_count, account.syncedPlaylistCount)
+    }
     val palette = servicePalette(account.service)
-    val cardShape = AbsoluteSmoothCornerShape(28.dp, 60)
+    val onlineDotColor = if (isDark) Color(0xFF57D994) else Color(0xFF1D8F55)
+    val cardShape = remember { AbsoluteSmoothCornerShape(28.dp, 60) }
+    val stripShape = remember { AbsoluteSmoothCornerShape(14.dp, 60) }
+    val buttonShape = remember { AbsoluteSmoothCornerShape(16.dp, 60) }
+    val actionBusy = account.isSyncing || account.isLoggingOut
 
     Card(
         shape = cardShape,
@@ -365,138 +401,210 @@ private fun ConnectedAccountCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically
-) {
-    Surface(
-            shape = AbsoluteSmoothCornerShape(16.dp, 60),
-            color = palette.iconContainer
-        ) {
-            if (painter != null) {
-                Icon(
-                    painter = painter,
-                    contentDescription = null,
-                    tint = palette.iconTint,
-                    modifier = Modifier
-                        .padding(10.dp)
-                        .size(20.dp)
-                )
-            } else {
-                ServiceIcon(
-                    service = account.service,
-                    tint = palette.iconTint,
-                    modifier = Modifier
-                        .padding(10.dp)
-                        .size(20.dp)
-                )
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = AbsoluteSmoothCornerShape(16.dp, 60),
+                    color = palette.iconContainer
+                ) {
+                    if (painter != null) {
+                        Icon(
+                            painter = painter,
+                            contentDescription = null,
+                            tint = palette.iconTint,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(20.dp)
+                        )
+                    } else {
+                        ServiceIcon(
+                            service = account.service,
+                            tint = palette.iconTint,
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .size(20.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.size(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = serviceDisplayName(account.service),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = account.accountLabel ?: stringResource(R.string.accounts_connected_fallback),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(end = 4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(onlineDotColor)
+                    )
+                    Text(
+                        text = statusConnected,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
-        }
-
-    Spacer(Modifier.size(12.dp))
-
-    Column(modifier = Modifier.weight(1f)) {
-        Text(
-            text = account.title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = account.accountLabel,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-
-    Surface(
-        shape = AbsoluteSmoothCornerShape(12.dp, 60),
-        color = palette.statusContainer
-    ) {
-        Text(
-            text = statusConnected,
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.statusTint,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        )
-    }
-}
 
             Surface(
-                shape = AbsoluteSmoothCornerShape(14.dp, 60),
+                shape = stripShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = null,
-                        tint = palette.iconTint,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
+                    if (account.isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.iconTint
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = palette.iconTint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                     Text(
-                        text = account.syncedContentLabel,
+                        text = if (account.isSyncing) syncingPlaylistsLabel else syncedPlaylistsText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
-
-            FilledTonalButton(
-                onClick = onManage,
-                enabled = !account.isLoggingOut,
-                shape = AbsoluteSmoothCornerShape(18.dp, 60),
-                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                    containerColor = palette.primaryActionContainer,
-                    contentColor = palette.primaryActionTint,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = null
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = openService,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            OutlinedButton(
-                onClick = onLogout,
-                enabled = !account.isLoggingOut,
-                shape = AbsoluteSmoothCornerShape(18.dp, 60),
-                border = BorderStroke(1.dp, palette.primaryActionTint.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) {
-                if (account.isLoggingOut) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = null
+                FilledTonalButton(
+                    onClick = onSync,
+                    enabled = !actionBusy,
+                    shape = buttonShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = palette.primaryActionContainer,
+                        contentColor = palette.primaryActionTint,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    if (account.isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.primaryActionTint
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = if (account.isSyncing) syncingLabel else syncLabel,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = if (account.isLoggingOut) loggingOut else logOut,
-                    fontWeight = FontWeight.SemiBold
-                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = onManage,
+                        enabled = !account.isLoggingOut,
+                        shape = buttonShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = openService,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onLogout,
+                        enabled = !actionBusy,
+                        shape = buttonShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        if (account.isLoggingOut) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = logOut,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
@@ -601,8 +709,6 @@ private fun DisconnectedAccountCard(
 private data class ServicePalette(
     val iconContainer: Color,
     val iconTint: Color,
-    val statusContainer: Color,
-    val statusTint: Color,
     val primaryActionContainer: Color,
     val primaryActionTint: Color
 )
@@ -613,16 +719,12 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
         ExternalServiceAccount.NETEASE -> ServicePalette(
             iconContainer = MaterialTheme.colorScheme.errorContainer,
             iconTint = MaterialTheme.colorScheme.onErrorContainer,
-            statusContainer = Color(0xFFFFE3E1),
-            statusTint = Color(0xFF7A1D16),
             primaryActionContainer = MaterialTheme.colorScheme.errorContainer,
             primaryActionTint = MaterialTheme.colorScheme.onErrorContainer
         )
         ExternalServiceAccount.QQ_MUSIC -> ServicePalette(
             iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
             iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-            statusContainer = Color(0xFFFFF0C7),
-            statusTint = Color(0xFF704900),
             primaryActionContainer = MaterialTheme.colorScheme.tertiaryContainer,
             primaryActionTint = MaterialTheme.colorScheme.onTertiaryContainer
         )

@@ -464,8 +464,6 @@
     <string name="settings_exp_lyrics_blur_title">Lyrics Background Blur</string>
     <string name="settings_exp_lyrics_blur_subtitle">Apply Gaussian blur effect on inactive lyrics lines.</string>
     <string name="settings_exp_lyrics_blur_strength_title">Blur Strength</string>
-    <string name="settings_exp_lyrics_blur_strength_subtitle">Adjust the intensity of the blur effect.</string>
-    <string name="settings_exp_lyrics_blur_strength_value">%1$.1fx</string>
     <string name="settings_exp_step1_delay_header">Step 1 · Choose what to delay</string>
     <string name="settings_exp_delay_everything_title">Delay everything</string>
     <string name="settings_exp_delay_everything_subtitle">Hold the full player content until the sheet background is fully expanded.</string>
@@ -499,7 +497,6 @@
     <string name="settings_exp_drag_release_bypass">Drag release mode bypasses thresholds and close behavior. The swap happens only when the sheet drag gesture ends.</string>
     <string name="settings_exp_transparent_placeholders_title">Make placeholders transparent</string>
     <string name="settings_exp_transparent_placeholders_subtitle">Placeholders keep their layout space but become invisible.</string>
-    <string name="settings_exp_visual_quality">Visual Quality</string>
     <string name="settings_exp_album_art_resolution">Album Art Resolution</string>
     <string name="settings_exp_album_art_quality_low_line">Low (256px) - Better performance</string>
     <string name="settings_exp_album_art_quality_medium_line">Medium (512px) - Balanced</string>
@@ -595,10 +592,16 @@
     <string name="accounts_stat_active">Active</string>
     <string name="accounts_stat_available">Available</string>
     <string name="accounts_status_connected">Connected</string>
+    <string name="accounts_connected_fallback">Account connected</string>
+    <string name="accounts_action_sync">Sync</string>
+    <string name="accounts_syncing_status">Syncing…</string>
+    <string name="accounts_syncing_playlists">Syncing playlists…</string>
+    <string name="accounts_synced_playlists_single">1 synced playlist</string>
+    <string name="accounts_synced_playlists_count">%1$d synced playlists</string>
+    <string name="accounts_sync_success_toast">%1$s synced: %2$d playlists, %3$d songs</string>
+    <string name="accounts_sync_failed_toast">%1$s sync failed: %2$s</string>
     <string name="accounts_action_open_service">Open Service</string>
     <string name="accounts_logging_out_status">Logging out…</string>
-    <string name="accounts_no_linked_title">No linked accounts yet</string>
-    <string name="accounts_no_linked_subtitle">Connect a provider to manage it from this screen.</string>
     <string name="accounts_connect_service">Connect %1$s</string>
     <string name="accounts_available_services">Available Services</string>
     <string name="accounts_netease_desc">Sync favorite songs and playlists</string>

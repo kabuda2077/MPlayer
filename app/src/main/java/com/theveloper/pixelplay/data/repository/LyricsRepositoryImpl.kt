@@ -35,7 +35,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import retrofit2.HttpException
 import java.io.File
 import java.io.FileOutputStream
@@ -43,6 +48,9 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.MediaType.Companion.toMediaType
@@ -99,6 +107,8 @@ class LyricsRepositoryImpl @Inject constructor(
         
         private const val AMLLDB_BASE_URL = "https://amlldb.bikonoo.com"
         private const val AMLLDB_SEARCH_URL = "$AMLLDB_BASE_URL/api/search-lyrics"
+        private const val AMLLDB_TIMEOUT_SECONDS = 2L
+        private const val AMLLDB_TOTAL_TIMEOUT_MS = 2_500L
         private const val NETWORK_RETRY_ATTEMPTS = 3
         private const val NETWORK_RETRY_INITIAL_DELAY_MS = 500L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
@@ -106,6 +116,14 @@ class LyricsRepositoryImpl @Inject constructor(
 
     // Gson for JSON cache
     private val gson = Gson()
+    private val amlldbOkHttpClient: OkHttpClient by lazy {
+        runCatching {
+            okHttpClient.newBuilder()
+                .connectTimeout(AMLLDB_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(AMLLDB_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .build()
+        }.getOrElse { okHttpClient }
+    }
 
     private suspend fun <T> withNetworkRetry(
         operationName: String,
@@ -640,27 +658,29 @@ class LyricsRepositoryImpl @Inject constructor(
         val neteaseSongId = resolveNeteaseSongId(song)
 
         try {
-            if (neteaseSongId != null) {
-                fetchAmlldbNcmTtml(neteaseSongId)
-                    ?.let { ttml ->
-                        parseAmlldbTtml(ttml)?.also {
-                            Log.d(TAG, "AMLLDB direct NCM lyrics hit for songId=$neteaseSongId")
+            withTimeoutOrNull(AMLLDB_TOTAL_TIMEOUT_MS) {
+                if (neteaseSongId != null) {
+                    fetchAmlldbNcmTtml(neteaseSongId)
+                        ?.let { ttml ->
+                            parseAmlldbTtml(ttml)?.also {
+                                Log.d(TAG, "AMLLDB direct NCM lyrics hit for songId=$neteaseSongId")
+                            }
                         }
-                    }
-                    ?.let { return@withContext it }
-            }
+                        ?.let { return@withTimeoutOrNull it }
+                }
 
-            val searchHit = searchAmlldbByMetadata(song).firstOrNull()
-                ?: return@withContext null
-            val rawTtml = fetchAmlldbRawLyrics(searchHit.file)
-                ?: return@withContext null
+                val searchHit = searchAmlldbByMetadata(song).firstOrNull()
+                    ?: return@withTimeoutOrNull null
+                val rawTtml = fetchAmlldbRawLyrics(searchHit.file)
+                    ?: return@withTimeoutOrNull null
 
-            parseAmlldbTtml(rawTtml)?.also {
-                Log.d(
-                    TAG,
-                    "AMLLDB search lyrics hit " +
-                        "title=${searchHit.title} artist=${searchHit.artist} file=${searchHit.file}"
-                )
+                parseAmlldbTtml(rawTtml)?.also {
+                    Log.d(
+                        TAG,
+                        "AMLLDB search lyrics hit " +
+                            "title=${searchHit.title} artist=${searchHit.artist} file=${searchHit.file}"
+                    )
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "AMLLDB fetch failed for ${song.displayArtist} - ${song.title}: ${e.message}")
@@ -674,7 +694,7 @@ class LyricsRepositoryImpl @Inject constructor(
             .get()
             .build()
 
-        return fetchAmlldbTtml(request, operationName = "amlldb_ncm_fetch:$neteaseSongId")
+        return fetchAmlldbTtml(request)
     }
 
     private suspend fun fetchAmlldbRawLyrics(fileName: String): String? {
@@ -684,27 +704,13 @@ class LyricsRepositoryImpl @Inject constructor(
             .get()
             .build()
 
-        return fetchAmlldbTtml(request, operationName = "amlldb_raw_fetch:$safeFileName")
+        return fetchAmlldbTtml(request)
     }
 
-    private suspend fun fetchAmlldbTtml(
-        request: Request,
-        operationName: String
-    ): String? {
-        val ttml = withNetworkRetry(
-            operationName = operationName,
-            shouldRetry = { throwable -> throwable is IOException }
-        ) {
-            okHttpClient.newCall(request).execute().use { response ->
-                when {
-                    response.isSuccessful -> response.body.string()
-                    response.code.isRetryableHttpStatusCode() ->
-                        throw IOException("AMLLDB HTTP ${response.code} for ${request.url}")
-                    else -> ""
-                }
-            }
+    private suspend fun fetchAmlldbTtml(request: Request): String? {
+        val ttml = executeAmlldbCall(request) { response ->
+            if (response.isSuccessful) response.body.string() else ""
         }
-
         return ttml.takeIf { it.isNotBlank() && !it.contains("歌词不存在") }
     }
 
@@ -722,23 +728,43 @@ class LyricsRepositoryImpl @Inject constructor(
             .post(body)
             .build()
 
-        val raw = withNetworkRetry(
-            operationName = "amlldb_search:${song.id}",
-            shouldRetry = { throwable -> throwable is IOException }
-        ) {
-            okHttpClient.newCall(request).execute().use { response ->
-                when {
-                    response.isSuccessful -> response.body.string()
-                    response.code.isRetryableHttpStatusCode() ->
-                        throw IOException("AMLLDB search HTTP ${response.code}")
-                    else -> "[]"
-                }
-            }
+        val raw = executeAmlldbCall(request) { response ->
+            if (response.isSuccessful) response.body.string() else "[]"
         }
 
         return parseAmlldbSearchResults(raw)
             .filter { result -> result.file.endsWith(".ttml") }
             .filter { result -> result.matchesSong(song) }
+    }
+
+    private suspend fun <T> executeAmlldbCall(
+        request: Request,
+        transform: (Response) -> T
+    ): T = suspendCancellableCoroutine { continuation ->
+        val call = amlldbOkHttpClient.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) {
+                    continuation.resumeWithException(e)
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use { res ->
+                    try {
+                        val result = transform(res)
+                        if (continuation.isActive) {
+                            continuation.resume(result)
+                        }
+                    } catch (e: Exception) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(e)
+                        }
+                    }
+                }
+            }
+        })
     }
 
     private fun parseAmlldbSearchResults(rawJson: String): List<AmlldbSearchResult> {

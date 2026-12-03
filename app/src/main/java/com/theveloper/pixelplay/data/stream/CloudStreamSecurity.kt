@@ -13,7 +13,6 @@ object CloudStreamSecurity {
 
     private val QQMUSIC_SONG_MID_REGEX = Regex("^[A-Za-z0-9_-]{6,50}$")
     private val KUGOU_HASH_REGEX = Regex("^[A-Za-z0-9]{16,64}$")
-    private val KUWO_SONG_ID_REGEX = Regex("^[A-Za-z0-9_-]{1,64}$")
     private val FORBIDDEN_HOSTS = setOf("localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]")
     private val EXTRA_ALLOWED_AUDIO_TYPES = setOf(
         "application/octet-stream",
@@ -27,8 +26,6 @@ object CloudStreamSecurity {
     fun validateQqMusicSongMid(songMid: String): Boolean = QQMUSIC_SONG_MID_REGEX.matches(songMid)
 
     fun validateKugouHash(hash: String): Boolean = KUGOU_HASH_REGEX.matches(hash)
-
-    fun validateKuwoSongId(songId: String): Boolean = KUWO_SONG_ID_REGEX.matches(songId.removePrefix("MUSIC_"))
 
     fun isSupportedAudioContentType(contentTypeHeader: String?): Boolean {
         if (contentTypeHeader.isNullOrBlank()) {

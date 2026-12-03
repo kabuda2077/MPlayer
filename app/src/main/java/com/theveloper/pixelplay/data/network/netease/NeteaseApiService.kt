@@ -15,6 +15,7 @@ import timber.log.Timber
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,32 +26,40 @@ import javax.inject.Singleton
  * supports all 4 crypto modes, and calls music.163.com/interface.music.163.com directly.
  */
 @Singleton
-class NeteaseApiService @Inject constructor() {
+class NeteaseApiService @Inject constructor(
+    baseOkHttpClient: OkHttpClient
+) {
+    constructor() : this(OkHttpClient())
 
     companion object {
         private const val TAG = "NeteaseApi"
     }
 
+    private val cookieLock = Any()
     private val cookieStore: MutableMap<String, MutableList<Cookie>> = mutableMapOf()
 
     @Volatile
     private var persistedCookies: Map<String, String> = emptyMap()
 
-    private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+    private val okHttpClient: OkHttpClient = baseOkHttpClient.newBuilder()
         .cookieJar(object : CookieJar {
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
                 val host = url.host
-                val list = cookieStore.getOrPut(host) { mutableListOf() }
-                list.removeAll { c -> cookies.any { it.name == c.name } }
-                list.addAll(cookies)
+                synchronized(cookieLock) {
+                    val list = cookieStore.getOrPut(host) { mutableListOf() }
+                    list.removeAll { c -> cookies.any { it.name == c.name } }
+                    list.addAll(cookies)
+                }
             }
 
             override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                return cookieStore[url.host] ?: emptyList()
+                return synchronized(cookieLock) {
+                    cookieStore[url.host]?.toList() ?: emptyList()
+                }
             }
         })
-        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
     // ─── Cookie Management ─────────────────────────────────────────────
@@ -65,25 +74,29 @@ class NeteaseApiService @Inject constructor() {
         m.putIfAbsent("appver", "8.10.35")
         persistedCookies = m.toMap()
 
-        seedCookieJarFromPersisted("music.163.com")
-        seedCookieJarFromPersisted("interface.music.163.com")
+        synchronized(cookieLock) {
+            seedCookieJarFromPersistedLocked("music.163.com")
+            seedCookieJarFromPersistedLocked("interface.music.163.com")
+        }
     }
 
     /** Get all cookies currently in memory */
-    fun getCookies(): Map<String, String> {
+    fun getCookies(): Map<String, String> = synchronized(cookieLock) {
         val result = LinkedHashMap<String, String>()
         cookieStore.values.forEach { list ->
             list.forEach { cookie -> result[cookie.name] = cookie.value }
         }
-        return result
+        result
     }
 
     fun logout() {
-        cookieStore.clear()
+        synchronized(cookieLock) {
+            cookieStore.clear()
+        }
         persistedCookies = emptyMap()
     }
 
-    private fun seedCookieJarFromPersisted(host: String) {
+    private fun seedCookieJarFromPersistedLocked(host: String) {
         val list = cookieStore.getOrPut(host) { mutableListOf() }
         persistedCookies.forEach { (name, value) ->
             val c = Cookie.Builder()
@@ -95,11 +108,13 @@ class NeteaseApiService @Inject constructor() {
         }
     }
 
-    private fun getCookie(name: String): String? = cookieStore.values
-        .asSequence()
-        .flatMap { it.asSequence() }
-        .firstOrNull { it.name == name }
-        ?.value
+    private fun getCookie(name: String): String? = synchronized(cookieLock) {
+        cookieStore.values
+            .asSequence()
+            .flatMap { it.asSequence() }
+            .firstOrNull { it.name == name }
+            ?.value
+    }
 
     private fun buildPersistedCookieHeader(): String? {
         val map = persistedCookies.toMutableMap()

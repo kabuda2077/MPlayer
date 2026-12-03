@@ -165,8 +165,11 @@ class PluginRuntime @Inject constructor(
             return parseAudioResult(result)
         } catch (e: TimeoutCancellationException) {
             pendingPluginRequests.remove(requestKey)
+            cancelIdleHttpCalls()
             throw PluginResolveException.RequestTimeout()
         } catch (e: CancellationException) {
+            pendingPluginRequests.remove(requestKey)
+            cancelIdleHttpCalls()
             throw e
         } catch (e: PluginResolveException) {
             throw e
@@ -174,6 +177,13 @@ class PluginRuntime @Inject constructor(
             throw PluginResolveException.RequestFailed(e.message ?: "音源插件解析失败")
         } finally {
             pendingPluginRequests.remove(requestKey)
+        }
+    }
+
+    private fun cancelIdleHttpCalls() {
+        if (pendingPluginRequests.isEmpty()) {
+            pendingHttpCalls.values.forEach { it.cancel() }
+            pendingHttpCalls.clear()
         }
     }
 

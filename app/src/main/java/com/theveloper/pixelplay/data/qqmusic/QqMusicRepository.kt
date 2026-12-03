@@ -64,40 +64,61 @@ class QqMusicRepository @Inject constructor(
         val failedPlaylistCount: Int
     )
 
-    private val prefs: SharedPreferences = try {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context,
-            "qqmusic_prefs",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (e: Exception) {
-        Timber.e(e, "QqMusicRepository: Failed to create EncryptedSharedPreferences, falling back to plain")
-        context.getSharedPreferences("qqmusic_prefs_plain", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        try {
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                "qqmusic_prefs",
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            Timber.e(e, "QqMusicRepository: Failed to create EncryptedSharedPreferences, falling back to plain")
+            context.getSharedPreferences("qqmusic_prefs_plain", Context.MODE_PRIVATE)
+        }
     }
 
     private val _isLoggedInFlow = MutableStateFlow(false)
     val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
 
-    init {
-        initFromSavedCookies()
-        _isLoggedInFlow.value = api.hasLogin()
+    @Volatile
+    private var authInitialized = false
+    private val authInitLock = Any()
+
+    fun ensureAuthInitialized() {
+        if (authInitialized) return
+        synchronized(authInitLock) {
+            if (authInitialized) return
+            initFromSavedCookies()
+            _isLoggedInFlow.value = api.hasLogin()
+            authInitialized = true
+        }
     }
 
     val isLoggedIn: Boolean
-        get() = api.hasLogin()
+        get() {
+            ensureAuthInitialized()
+            return api.hasLogin()
+        }
 
     val userNickname: String?
-        get() = prefs.getString("qqmusic_nickname", null)
+        get() {
+            ensureAuthInitialized()
+            return prefs.getString("qqmusic_nickname", null)
+        }
 
     val userAvatarUrl: String?
-        get() = prefs.getString("qqmusic_avatar_url", null)
+        get() {
+            ensureAuthInitialized()
+            return prefs.getString("qqmusic_avatar_url", null)
+        }
 
     fun exportAuthBackupSnapshot(): AuthBackupSnapshot? {
+        ensureAuthInitialized()
         val cookieJson = prefs.getString("qqmusic_cookies", null)
         val nickname = prefs.getString("qqmusic_nickname", null)
         val avatarUrl = prefs.getString("qqmusic_avatar_url", null)
@@ -112,6 +133,7 @@ class QqMusicRepository @Inject constructor(
     }
 
     fun restoreAuthBackupSnapshot(snapshot: AuthBackupSnapshot?) {
+        authInitialized = true
         api.logout()
         prefs.edit().clear().apply()
         if (snapshot == null) {
@@ -187,6 +209,7 @@ class QqMusicRepository @Inject constructor(
                     .putString("qqmusic_avatar_url", avatarUrl)
                     .apply()
 
+                authInitialized = true
                 _isLoggedInFlow.value = true
                 nickname
             }

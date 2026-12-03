@@ -60,48 +60,70 @@ class NeteaseRepository @Inject constructor(
         private const val NETEASE_MAX_PLAYLIST_PAGES = 200
     }
 
-    private val prefs: SharedPreferences = try {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context,
-            "netease_prefs",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (e: Exception) {
-        Timber.e(e, "NeteaseRepository: Failed to create EncryptedSharedPreferences, falling back to plain")
-        context.getSharedPreferences("netease_prefs_plain", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        try {
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                "netease_prefs",
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        } catch (e: Exception) {
+            Timber.e(e, "NeteaseRepository: Failed to create EncryptedSharedPreferences, falling back to plain")
+            context.getSharedPreferences("netease_prefs_plain", Context.MODE_PRIVATE)
+        }
     }
 
     private val _isLoggedInFlow = MutableStateFlow(false)
     val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
 
+    @Volatile
+    private var authInitialized = false
+    private val authInitLock = Any()
 
-    init {
-        // Auto-load saved cookies on creation so API client is ready
-        initFromSavedCookies()
-        _isLoggedInFlow.value = api.hasLogin()
-        Timber.d("NeteaseRepository init: isLoggedIn=${api.hasLogin()}")
+    fun ensureAuthInitialized() {
+        if (authInitialized) return
+        synchronized(authInitLock) {
+            if (authInitialized) return
+            initFromSavedCookies()
+            _isLoggedInFlow.value = api.hasLogin()
+            authInitialized = true
+            Timber.d("NeteaseRepository init: isLoggedIn=${api.hasLogin()}")
+        }
     }
 
     // ─── Auth State ────────────────────────────────────────────────────
 
     val isLoggedIn: Boolean
-        get() = api.hasLogin()
+        get() {
+            ensureAuthInitialized()
+            return api.hasLogin()
+        }
 
     val userId: Long
-        get() = prefs.getLong("netease_user_id", -1L)
+        get() {
+            ensureAuthInitialized()
+            return prefs.getLong("netease_user_id", -1L)
+        }
 
     val userNickname: String?
-        get() = prefs.getString("netease_nickname", null)
+        get() {
+            ensureAuthInitialized()
+            return prefs.getString("netease_nickname", null)
+        }
 
     val userAvatar: String?
-        get() = prefs.getString("netease_avatar", null)
+        get() {
+            ensureAuthInitialized()
+            return prefs.getString("netease_avatar", null)
+        }
 
     fun exportAuthBackupSnapshot(): AuthBackupSnapshot? {
+        ensureAuthInitialized()
         val cookieJson = prefs.getString("netease_cookies", null)
         val savedUserId = prefs.getLong("netease_user_id", -1L).takeIf { it > 0L }
         val nickname = prefs.getString("netease_nickname", null)
@@ -118,6 +140,7 @@ class NeteaseRepository @Inject constructor(
     }
 
     fun restoreAuthBackupSnapshot(snapshot: AuthBackupSnapshot?) {
+        authInitialized = true
         api.logout()
         clearLoginState()
         if (snapshot == null) {
@@ -186,6 +209,7 @@ class NeteaseRepository @Inject constructor(
                     Timber.d("loginWithCookies: login successful")
 
                     saveUserInfo(uid, nickname, avatarUrl)
+                    authInitialized = true
                     _isLoggedInFlow.value = true
                     Result.success(nickname)
                 } else {

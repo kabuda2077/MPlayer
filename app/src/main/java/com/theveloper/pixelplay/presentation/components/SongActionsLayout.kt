@@ -64,7 +64,7 @@ fun SongActionsLayout(
     onAddToQueue: () -> Unit,
     onAddNextToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onDownload: () -> Unit,
+    onDownload: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -160,7 +160,7 @@ private fun Row1Capsules(
                 clickPending = true
                 playVisualPressed = true
                 coroutineScope.launch {
-                    delay(180)
+                    delay(40)
                     playVisualPressed = false
                     clickPending = false
                     onPlay()
@@ -192,7 +192,7 @@ private fun Row1Capsules(
                 clickPending = true
                 favVisualPressed = true
                 coroutineScope.launch {
-                    delay(180)
+                    delay(40)
                     favVisualPressed = false
                     clickPending = false
                     onToggleFavorite()
@@ -226,7 +226,7 @@ private fun Row1Capsules(
                 clickPending = true
                 shareVisualPressed = true
                 coroutineScope.launch {
-                    delay(180)
+                    delay(40)
                     shareVisualPressed = false
                     clickPending = false
                     onShare()
@@ -303,7 +303,7 @@ private fun Row2Capsules(
                 clickPending = true
                 queueVisualPressed = true
                 coroutineScope.launch {
-                    delay(180)
+                    delay(40)
                     queueVisualPressed = false
                     clickPending = false
                     onAddToQueue()
@@ -341,7 +341,7 @@ private fun Row2Capsules(
                 clickPending = true
                 nextVisualPressed = true
                 coroutineScope.launch {
-                    delay(180)
+                    delay(40)
                     nextVisualPressed = false
                     clickPending = false
                     onAddNextToQueue()
@@ -367,7 +367,7 @@ private fun Row2Capsules(
 @Composable
 private fun Row3Capsules(
     onAddToPlaylist: () -> Unit,
-    onDownload: () -> Unit
+    onDownload: (() -> Unit)?
 ) {
     val coroutineScope = rememberCoroutineScope()
     var clickPending by remember { mutableStateOf(false) }
@@ -392,7 +392,7 @@ private fun Row3Capsules(
     val pressFractionPlaylist by animateFloatAsState(if (playlistVisualPressed) 1f else 0f, pressSpec, label = "PlaylistP")
     val pressFractionDownload by animateFloatAsState(if (downloadVisualPressed) 1f else 0f, pressSpec, label = "DownloadP")
 
-    val weightPlaylist = (0.5f + 0.08f * pressFractionPlaylist - 0.08f * pressFractionDownload).coerceAtLeast(0.1f)
+    val weightPlaylist = if (onDownload == null) 1f else (0.5f + 0.08f * pressFractionPlaylist - 0.08f * pressFractionDownload).coerceAtLeast(0.1f)
     val weightDownload = (0.5f + 0.08f * pressFractionDownload - 0.08f * pressFractionPlaylist).coerceAtLeast(0.1f)
 
     Row(
@@ -419,7 +419,7 @@ private fun Row3Capsules(
                 clickPending = true
                 playlistVisualPressed = true
                 coroutineScope.launch {
-                    delay(180)
+                    delay(40)
                     playlistVisualPressed = false
                     clickPending = false
                     onAddToPlaylist()
@@ -440,42 +440,44 @@ private fun Row3Capsules(
             )
         }
 
-        // Download
-        FilledTonalButton(
-            modifier = Modifier
-                .weight(weightDownload)
-                .heightIn(min = 66.dp),
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            contentPadding = PaddingValues(horizontal = 10.dp),
-            shape = CircleShape,
-            interactionSource = downloadInteraction,
-            onClick = {
-                if (clickPending) return@FilledTonalButton
-                clickPending = true
-                downloadVisualPressed = true
-                coroutineScope.launch {
-                    delay(180)
-                    downloadVisualPressed = false
-                    clickPending = false
-                    onDownload()
+        if (onDownload != null) {
+            // Download
+            FilledTonalButton(
+                modifier = Modifier
+                    .weight(weightDownload)
+                    .heightIn(min = 66.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                shape = CircleShape,
+                interactionSource = downloadInteraction,
+                onClick = {
+                    if (clickPending) return@FilledTonalButton
+                    clickPending = true
+                    downloadVisualPressed = true
+                    coroutineScope.launch {
+                        delay(40)
+                        downloadVisualPressed = false
+                        clickPending = false
+                        onDownload()
+                    }
                 }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = stringResource(R.string.download_action)
+                )
+                Spacer(Modifier.width(6.dp))
+                TightWrapText(
+                    text = stringResource(R.string.download_action),
+                    modifier = Modifier.padding(end = 4.dp),
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    lineHeight = 20.sp
+                )
             }
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Download,
-                contentDescription = stringResource(R.string.download_action)
-            )
-            Spacer(Modifier.width(6.dp))
-            TightWrapText(
-                text = stringResource(R.string.download_action),
-                modifier = Modifier.padding(end = 4.dp),
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
-                lineHeight = 20.sp
-            )
         }
     }
 }

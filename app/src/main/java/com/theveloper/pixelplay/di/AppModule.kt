@@ -453,10 +453,10 @@ object AppModule {
             redactHeader("x-goog-api-key")
         }
         
-        // Connection pool with optimized connections for better performance
+        // Connection pool with optimized connections for concurrent online browsing & playback
         val connectionPool = okhttp3.ConnectionPool(
-            maxIdleConnections = 5,
-            keepAliveDuration = 30,
+            maxIdleConnections = 12,
+            keepAliveDuration = 60,
             timeUnit = java.util.concurrent.TimeUnit.SECONDS
         )
         

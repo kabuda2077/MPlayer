@@ -52,6 +52,7 @@ class OnlineBrowseViewModel @Inject constructor(
     )
     val uiState: StateFlow<OnlineBrowseUiState> = _uiState.asStateFlow()
     private var loadJob: Job? = null
+    private val preloadedArtworkUrls = LinkedHashSet<String>()
 
     init {
         _uiState.value.pages.forEach(::preloadArtwork)
@@ -186,11 +187,16 @@ class OnlineBrowseViewModel @Inject constructor(
                     section.items.filterIsInstance<RemoteChartReference>().mapNotNull { it.previewArtworkUris.firstOrNull() ?: it.artworkUri }
                 }
             }
-        }.filter { it.isNotBlank() }.distinct().take(10)
+        }.filter { it.isNotBlank() }.distinct().filter { preloadedArtworkUrls.add(it) }.take(10)
+
+        if (preloadedArtworkUrls.size > 100) {
+            preloadedArtworkUrls.clear()
+        }
 
         urls.forEach { url ->
             val req = ImageRequest.Builder(appContext)
                 .data(url)
+                .allowHardware(false)
                 .size(300, 300)
                 .build()
             loader.enqueue(req)

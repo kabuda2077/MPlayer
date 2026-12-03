@@ -64,64 +64,26 @@ data class ChangelogVersion(
 @Composable
 private fun changelogVersions(): List<ChangelogVersion> = listOf(
     ChangelogVersion(
-        version = "0.7.5-beta",
-        date = "2026-06-13",
+        version = "1.1.2",
+        date = "2026-11-03",
         sections = listOf(
-            ChangelogSection(R.string.changelog_sec_whats_new, R.array.changelog_075_whats_new),
-            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_075_improvements),
-            ChangelogSection(R.string.changelog_sec_fixes, R.array.changelog_075_fixes)
+            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_112_improvements)
         )
     ),
     ChangelogVersion(
-        version = "0.7.0-beta",
-        date = "2026-05-25",
+        version = "1.1",
+        date = "2026-10-25",
         sections = listOf(
-            ChangelogSection(R.string.changelog_sec_whats_new, R.array.changelog_070_whats_new),
-            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_070_improvements),
-            ChangelogSection(R.string.changelog_sec_fixes, R.array.changelog_070_fixes),
-            ChangelogSection(R.string.changelog_sec_added, R.array.changelog_070_added)
+            ChangelogSection(R.string.changelog_sec_whats_new, R.array.changelog_110_whats_new),
+            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_110_improvements),
+            ChangelogSection(R.string.changelog_sec_fixes, R.array.changelog_110_fixes)
         )
     ),
     ChangelogVersion(
-        version = "0.6.0-beta",
-        date = "2026-03-05",
+        version = "1.0",
+        date = "2026-10-25",
         sections = listOf(
-            ChangelogSection(R.string.changelog_sec_whats_new, R.array.changelog_060_whats_new),
-            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_060_improvements),
-            ChangelogSection(R.string.changelog_sec_fixes, R.array.changelog_060_fixes)
-        )
-    ),
-    ChangelogVersion(
-        version = "0.5.0-beta",
-        date = "2026-01-14",
-        sections = listOf(
-            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_050_improvements),
-            ChangelogSection(R.string.changelog_sec_fixes, R.array.changelog_050_fixes)
-        )
-    ),
-    ChangelogVersion(
-        version = "0.4.0-beta",
-        date = "2025-12-15",
-        sections = listOf(
-            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_040_improvements)
-        )
-    ),
-    ChangelogVersion(
-        version = "0.3.0-beta",
-        date = "2025-10-28",
-        sections = listOf(
-            ChangelogSection(R.string.changelog_sec_whats_new, R.array.changelog_030_whats_new),
-            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_030_improvements),
-            ChangelogSection(R.string.changelog_sec_fixes, R.array.changelog_030_fixes)
-        )
-    ),
-    ChangelogVersion(
-        version = "0.2.0-beta",
-        date = "2024-09-15",
-        sections = listOf(
-            ChangelogSection(R.string.changelog_sec_added, R.array.changelog_020_added),
-            ChangelogSection(R.string.changelog_sec_improvements, R.array.changelog_020_improvements),
-            ChangelogSection(R.string.changelog_sec_fixes, R.array.changelog_020_fixes)
+            ChangelogSection(R.string.changelog_sec_added, R.array.changelog_100_added)
         )
     )
 )

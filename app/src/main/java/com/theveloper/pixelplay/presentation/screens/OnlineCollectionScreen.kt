@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -86,6 +87,7 @@ import com.theveloper.pixelplay.data.model.TransientOnlineSong
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.OnlineSongActionsSheet
 import com.theveloper.pixelplay.presentation.components.PlaylistBottomSheet
+import com.theveloper.pixelplay.presentation.components.ShimmerBox
 import com.theveloper.pixelplay.presentation.components.SmartImage
 import com.theveloper.pixelplay.presentation.components.subcomps.EnhancedSongListItem
 import com.theveloper.pixelplay.presentation.online.OnlineCollectionViewModel
@@ -94,6 +96,8 @@ import com.theveloper.pixelplay.presentation.viewmodel.PlaylistViewModel
 import com.theveloper.pixelplay.ui.theme.GoogleSansRounded
 import com.theveloper.pixelplay.ui.theme.LocalPixelPlayDarkTheme
 import com.theveloper.pixelplay.utils.formatSongCount
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,9 +107,12 @@ fun OnlineCollectionScreen(
     viewModel: OnlineCollectionViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val playerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
-    val playlistViewModel: PlaylistViewModel = hiltViewModel()
-    val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+    val playerPlaybackSlice by remember(playerViewModel) {
+        playerViewModel.stablePlayerState
+            .map { it.currentSong?.id to it.isPlaying }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+    val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val isDarkTheme = LocalPixelPlayDarkTheme.current
     val baseColorScheme = MaterialTheme.colorScheme
 
@@ -273,11 +280,12 @@ fun OnlineCollectionScreen(
                 }
                 else -> {
                     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     LazyColumn(
                         state = lazyListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            bottom = MiniPlayerHeight + 96.dp
+                            bottom = MiniPlayerHeight + navBarBottomPadding + 64.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -344,7 +352,7 @@ fun OnlineCollectionScreen(
 
                                     // 1. Eyebrow Tag (Scheme 3 style)
                                     val eyebrow = when {
-                                        state.kind == "toplist" -> "TOP CHARTS · 官方榜单"
+                                        state.kind == "chart" || state.kind == "toplist" -> "TOP CHARTS · 官方榜单"
                                         state.title.contains("每日") -> "DAILY MIX · 每日推荐"
                                         else -> "RECOMMENDED · 精选歌单"
                                     }
@@ -459,8 +467,8 @@ fun OnlineCollectionScreen(
                                 EnhancedSongListItem(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     song = item.song,
-                                    isPlaying = playerState.isPlaying,
-                                    isCurrentSong = playerState.currentSong?.id == item.song.id,
+                                    isPlaying = playerPlaybackSlice.second,
+                                    isCurrentSong = playerPlaybackSlice.first == item.song.id,
                                     customShape = RoundedCornerShape(18.dp),
                                     onClick = {
                                         playerViewModel.showAndPlayTransientSong(item, state.songs, state.title)
@@ -512,8 +520,11 @@ fun OnlineCollectionScreen(
 
     // Single song more actions bottom sheet
     selectedSongForActions?.let { onlineSong ->
+        val isFavorite = playerViewModel.transientFavoriteSongId(onlineSong)
+            ?.let { it in favoriteSongIds } == true
         OnlineSongActionsSheet(
             song = onlineSong,
+            isFavorite = isFavorite,
             onDismiss = { selectedSongForActions = null },
             onPlay = {
                 playerViewModel.showAndPlayTransientSong(onlineSong, state.songs, state.title)
@@ -542,8 +553,10 @@ fun OnlineCollectionScreen(
         )
     }
 
-    // Playlist picker for single song
+    // Playlist picker for single song (deferred VM & collection until opened)
     materializedSongForPlaylist?.let { savedSong ->
+        val playlistViewModel: PlaylistViewModel = hiltViewModel()
+        val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
         PlaylistBottomSheet(
             playlistUiState = playlistUiState,
             songs = listOf(savedSong),
@@ -571,29 +584,26 @@ private fun SongItemSkeleton() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
+            ShimmerBox(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
+                ShimmerBox(
                     modifier = Modifier
                         .fillMaxWidth(0.55f)
                         .height(14.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 )
-                Box(
+                ShimmerBox(
                     modifier = Modifier
                         .fillMaxWidth(0.35f)
                         .height(10.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 )
             }
         }

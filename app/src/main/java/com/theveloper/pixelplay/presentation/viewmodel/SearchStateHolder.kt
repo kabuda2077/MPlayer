@@ -39,6 +39,7 @@ data class UnifiedSearchState(
     val onlineResults: ImmutableList<OnlineSearchResultItem> = persistentListOf(),
     val libraryLoading: Boolean = false,
     val onlineLoading: Boolean = false,
+    val canLoadMoreOnline: Boolean = false,
     val libraryError: String? = null,
     val onlineError: String? = null,
     val popularSearchTerms: ImmutableList<String> = persistentListOf(),
@@ -56,9 +57,9 @@ class SearchStateHolder @Inject constructor(
         const val POPULAR_SEARCH_CACHE_MS = 15 * 60 * 1000L
 
         val POPULAR_SEARCH_FALLBACKS = mapOf(
-            OnlineSearchPlatform.NETEASE to listOf("晴天", "后来", "周杰伦", "如愿", "陈奕迅", "起风了"),
-            OnlineSearchPlatform.QQ to listOf("晴天", "小幸运", "林俊杰", "演员", "邓紫棋", "一路生花"),
-            OnlineSearchPlatform.KUGOU to listOf("奢香夫人", "起风了", "凤凰传奇", "后来", "周深", "红日")
+            OnlineSearchPlatform.NETEASE to listOf("晴天", "后来", "周杰伦", "如愿", "陈奕迅", "起风了", "七里香", "平凡之路", "夜曲", "富士山下"),
+            OnlineSearchPlatform.QQ to listOf("晴天", "小幸运", "林俊杰", "演员", "邓紫棋", "一路生花", "稻香", "告白气球", "光年之外", "江南"),
+            OnlineSearchPlatform.KUGOU to listOf("奢香夫人", "起风了", "凤凰传奇", "后来", "周深", "红日", "孤勇者", "海阔天空", "乌梅子酱", "苹果香")
         )
     }
 
@@ -100,8 +101,10 @@ class SearchStateHolder @Inject constructor(
     @Volatile
     private var currentOnlineSearchPage = 1
     @Volatile
-    private var canLoadMoreOnline = true
+    private var canLoadMoreOnline = false
     private var loadMoreJob: Job? = null
+    private var lastDispatchedQuery: String? = null
+    private var lastDispatchedPlatform: OnlineSearchPlatform? = null
 
     private val _unifiedState = MutableStateFlow(UnifiedSearchState())
     val unifiedState = _unifiedState.asStateFlow()
@@ -116,6 +119,7 @@ class SearchStateHolder @Inject constructor(
     private var scope: CoroutineScope? = null
     private var searchJob: Job? = null
     private var popularSearchJob: Job? = null
+    private var searchHistoryJob: Job? = null
     private val popularSearchCache = mutableMapOf<OnlineSearchPlatform, PopularSearchCacheEntry>()
     private var popularSearchTerms: ImmutableList<String> = persistentListOf()
 
@@ -127,7 +131,8 @@ class SearchStateHolder @Inject constructor(
     }
 
     private fun observeSearchHistory() {
-        scope?.launch {
+        searchHistoryJob?.cancel()
+        searchHistoryJob = scope?.launch {
             searchHistoryDao.getRecentSearches(limit = 20).collect { list ->
                 _searchHistory.value = list.map { it.query }.toImmutableList()
                 publishUnifiedState(_unifiedState.value.query)
@@ -196,6 +201,7 @@ class SearchStateHolder @Inject constructor(
                                 Timber.e(error, "Error performing online search for query: $normalizedQuery")
                                 _onlineSearchResults.value = persistentListOf()
                                 _onlineSearchError.value = error.message
+                                canLoadMoreOnline = false
                             }
                         )
                     } catch (_: CancellationException) {
@@ -205,6 +211,7 @@ class SearchStateHolder @Inject constructor(
                             Timber.e(e, "Error performing online search for query: $normalizedQuery")
                             _onlineSearchResults.value = persistentListOf()
                             _onlineSearchError.value = e.message
+                            canLoadMoreOnline = false
                         }
                     } finally {
                         if (request.requestId == latestSearchRequestId.get()) {
@@ -264,7 +271,7 @@ class SearchStateHolder @Inject constructor(
         if (_onlineSearchPlatform.value == platform) return
         _onlineSearchPlatform.value = platform
         loadPopularSearchTerms(platform)
-        performSearch(query)
+        performSearch(query, force = true)
     }
 
     private fun loadPopularSearchTerms(platform: OnlineSearchPlatform) {
@@ -290,8 +297,20 @@ class SearchStateHolder @Inject constructor(
         }
     }
 
-    fun performSearch(query: String) {
+    fun performSearch(query: String, force: Boolean = false) {
         val normalizedQuery = query.trim()
+        val platform = _onlineSearchPlatform.value
+        if (!force &&
+            normalizedQuery.isNotBlank() &&
+            normalizedQuery == lastDispatchedQuery &&
+            platform == lastDispatchedPlatform &&
+            (_onlineSearchResults.value.isNotEmpty() || _onlineSearchLoading.value)
+        ) {
+            return
+        }
+
+        lastDispatchedQuery = normalizedQuery.takeIf { it.isNotBlank() }
+        lastDispatchedPlatform = if (normalizedQuery.isNotBlank()) platform else null
         val requestId = latestSearchRequestId.incrementAndGet()
 
         if (normalizedQuery.isBlank()) {
@@ -303,6 +322,7 @@ class SearchStateHolder @Inject constructor(
             _onlineSearchResults.value = persistentListOf()
             _onlineSearchLoading.value = true
             _onlineSearchError.value = null
+            canLoadMoreOnline = false
             if (normalizedQuery != lastLibraryQuery) {
                 _librarySearchResults.value = persistentListOf()
                 _librarySearchError.value = null
@@ -314,7 +334,7 @@ class SearchStateHolder @Inject constructor(
             SearchRequest(
                 query = normalizedQuery,
                 requestId = requestId,
-                platform = _onlineSearchPlatform.value
+                platform = platform
             )
         )
     }
@@ -325,6 +345,7 @@ class SearchStateHolder @Inject constructor(
         }
         _onlineSearchLoading.value = false
         _onlineSearchError.value = null
+        canLoadMoreOnline = false
     }
 
     private fun clearResults() {
@@ -333,6 +354,8 @@ class SearchStateHolder @Inject constructor(
         _librarySearchLoading.value = false
         _librarySearchError.value = null
         lastLibraryQuery = ""
+        lastDispatchedQuery = null
+        lastDispatchedPlatform = null
         publishUnifiedState("")
     }
 
@@ -344,6 +367,7 @@ class SearchStateHolder @Inject constructor(
             onlineResults = _onlineSearchResults.value,
             libraryLoading = _librarySearchLoading.value,
             onlineLoading = _onlineSearchLoading.value,
+            canLoadMoreOnline = canLoadMoreOnline,
             libraryError = _librarySearchError.value,
             onlineError = _onlineSearchError.value,
             popularSearchTerms = popularSearchTerms,

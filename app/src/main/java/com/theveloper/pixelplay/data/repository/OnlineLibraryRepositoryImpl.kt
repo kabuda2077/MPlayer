@@ -172,8 +172,8 @@ class OnlineLibraryRepositoryImpl @Inject constructor(
     private companion object {
         const val UNKNOWN_ARTIST = "Unknown Artist"
         const val UNKNOWN_ALBUM = "Unknown Album"
-        const val NETEASE_PARENT = "Netease Music"
-        const val QQ_PARENT = "QQ Music"
+        const val NETEASE_PARENT = "/Cloud/Netease"
+        const val QQ_PARENT = "/Cloud/QQMusic"
         const val SAVED_PLAYLIST_PREFIX = "saved-online:"
         const val SAVED_NETEASE_SOURCE = "SAVED_NETEASE"
         const val SAVED_QQ_SOURCE = "SAVED_QQMUSIC"

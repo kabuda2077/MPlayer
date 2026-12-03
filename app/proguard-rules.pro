@@ -20,17 +20,9 @@
 # hide the original source file name.
 -renamesourcefileattribute SourceFile
 
-# Keep javax.lang.model classes (often needed by annotation processors or code generation libraries)
--keep class javax.lang.model.** { *; }
--keep interface javax.lang.model.** { *; }
-
 # Keep javax.sound.sampled classes (for audio processing libraries like JFLAC)
 -keep class javax.sound.sampled.** { *; }
 -keep interface javax.sound.sampled.** { *; }
-
-# Specific rules for JavaPoet if the above is not enough
--keep class com.squareup.javapoet.** { *; }
--keep interface com.squareup.javapoet.** { *; }
 
 # Specific rules for AutoValue if it's directly used or a transitive dependency
 # (though usually AutoValue is a compile-time dependency and shouldn't need this)
@@ -50,31 +42,28 @@
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
 -keep class androidx.media3.exoplayer.ffmpeg.** { *; }
 
-# ExoPlayer MIDI extension and JSyn synthesizer
--keep class androidx.media3.decoder.midi.** { *; }
--keep class com.jsyn.** { *; }
--keep class com.softsynth.** { *; }
--dontwarn com.jsyn.**
--dontwarn com.softsynth.**
-
 # Mantener clases de datos y sus miembros para evitar que R8 Full elimine campos
 -keepclassmembers class com.theveloper.pixelplay.data.model.** { *; }
 -keepclassmembers class com.theveloper.pixelplay.domain.model.** { *; }
 
 -keepattributes Signature, InnerClasses, EnclosingMethod, AnnotationDefault, *Annotation*
 
-# Gson generic type capture for backup/restore in release builds.
+# Gson generic type capture for backup/restore and cache serialization in release builds.
 -keep class com.google.gson.reflect.TypeToken { *; }
 -keep class * extends com.google.gson.reflect.TypeToken
 -keep class com.theveloper.pixelplay.data.preferences.PreferenceBackupEntry { *; }
 -keep class com.theveloper.pixelplay.data.backup.model.** { *; }
 -keep class com.theveloper.pixelplay.data.backup.module.** { *; }
+-keep class com.theveloper.pixelplay.data.recommendation.** { *; }
+-keep class com.theveloper.pixelplay.data.DailyMixManager$SongEngagementStats { *; }
 # Backup payload entities are part of the persisted .pxpl contract.
 -keep class com.theveloper.pixelplay.data.database.FavoritesEntity { *; }
 -keep class com.theveloper.pixelplay.data.database.SongEngagementEntity { *; }
 -keep class com.theveloper.pixelplay.data.database.LyricsEntity { *; }
 -keep class com.theveloper.pixelplay.data.database.SearchHistoryEntity { *; }
 -keep class com.theveloper.pixelplay.data.database.TransitionRuleEntity { *; }
+-keep class com.theveloper.pixelplay.data.database.PluginEntity { *; }
+-keep class com.theveloper.pixelplay.data.database.AiUsageEntity { *; }
 
 # Please add these rules to your existing keep rules in order to suppress warnings.
 # This is generated automatically by the Android Gradle plugin.
@@ -104,34 +93,6 @@
 -dontwarn javax.sound.sampled.spi.AudioFileReader
 -dontwarn javax.sound.sampled.spi.FormatConversionProvider
 -dontwarn javax.swing.filechooser.FileFilter
-
--dontwarn io.netty.internal.tcnative.AsyncSSLPrivateKeyMethod
--dontwarn io.netty.internal.tcnative.AsyncTask
--dontwarn io.netty.internal.tcnative.Buffer
--dontwarn io.netty.internal.tcnative.CertificateCallback
--dontwarn io.netty.internal.tcnative.CertificateCompressionAlgo
--dontwarn io.netty.internal.tcnative.CertificateVerifier
--dontwarn io.netty.internal.tcnative.Library
--dontwarn io.netty.internal.tcnative.SSL
--dontwarn io.netty.internal.tcnative.SSLContext
--dontwarn io.netty.internal.tcnative.SSLPrivateKeyMethod
--dontwarn io.netty.internal.tcnative.SSLSessionCache
--dontwarn io.netty.internal.tcnative.SessionTicketKey
--dontwarn io.netty.internal.tcnative.SniHostNameMatcher
--dontwarn org.apache.log4j.Level
--dontwarn org.apache.log4j.Logger
--dontwarn org.apache.log4j.Priority
--dontwarn org.apache.logging.log4j.Level
--dontwarn org.apache.logging.log4j.LogManager
--dontwarn org.apache.logging.log4j.Logger
--dontwarn org.apache.logging.log4j.message.MessageFactory
--dontwarn org.apache.logging.log4j.spi.ExtendedLogger
--dontwarn org.apache.logging.log4j.spi.ExtendedLoggerWrapper
--dontwarn org.eclipse.jetty.npn.NextProtoNego$ClientProvider
--dontwarn org.eclipse.jetty.npn.NextProtoNego$Provider
--dontwarn org.eclipse.jetty.npn.NextProtoNego$ServerProvider
--dontwarn org.eclipse.jetty.npn.NextProtoNego$ServerProvider
--dontwarn org.eclipse.jetty.npn.NextProtoNego
 
 -dontwarn kotlinx.coroutines.**
 

@@ -6,14 +6,19 @@ import com.theveloper.pixelplay.data.netease.NeteaseRepository
 import com.theveloper.pixelplay.data.qqmusic.QqMusicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ExternalServiceAccount {
     NETEASE,
@@ -22,15 +27,23 @@ enum class ExternalServiceAccount {
 
 data class ExternalAccountUiModel(
     val service: ExternalServiceAccount,
-    val title: String,
-    val accountLabel: String,
-    val syncedContentLabel: String,
+    val accountLabel: String?,
+    val syncedPlaylistCount: Int,
+    val isSyncing: Boolean,
     val isLoggingOut: Boolean
 )
 
 data class AccountsUiState(
     val connectedAccounts: List<ExternalAccountUiModel> = emptyList(),
     val disconnectedServices: List<ExternalServiceAccount> = emptyList()
+)
+
+data class AccountsSyncEvent(
+    val service: ExternalServiceAccount,
+    val success: Boolean,
+    val playlistCount: Int = 0,
+    val songCount: Int = 0,
+    val errorMessage: String? = null
 )
 
 @HiltViewModel
@@ -40,6 +53,10 @@ class AccountsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
+    private val syncingServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
+
+    private val _syncEvents = MutableSharedFlow<AccountsSyncEvent>(extraBufferCapacity = 4)
+    val syncEvents: SharedFlow<AccountsSyncEvent> = _syncEvents.asSharedFlow()
 
     private val neteaseStateFlow = combine(
         neteaseRepository.isLoggedInFlow,
@@ -58,8 +75,9 @@ class AccountsViewModel @Inject constructor(
     val uiState: StateFlow<AccountsUiState> = combine(
         neteaseStateFlow,
         qqMusicStateFlow,
+        syncingServices,
         loggingOutServices
-    ) { neteaseState, qqState, activeLogouts ->
+    ) { neteaseState, qqState, activeSyncs, activeLogouts ->
         val (neteaseConnected, neteasePlaylistCount) = neteaseState
         val (qqConnected, qqPlaylistCount) = qqState
 
@@ -68,15 +86,9 @@ class AccountsViewModel @Inject constructor(
                 add(
                     ExternalAccountUiModel(
                         service = ExternalServiceAccount.NETEASE,
-                        title = "Netease Music",
-                        accountLabel = neteaseRepository.userNickname
-                            ?.takeIf { it.isNotBlank() }
-                            ?: "Netease account connected",
-                        syncedContentLabel = formatCount(
-                            count = neteasePlaylistCount,
-                            singular = "synced playlist",
-                            plural = "synced playlists"
-                        ),
+                        accountLabel = neteaseRepository.userNickname?.trim()?.takeIf { it.isNotEmpty() },
+                        syncedPlaylistCount = neteasePlaylistCount,
+                        isSyncing = ExternalServiceAccount.NETEASE in activeSyncs,
                         isLoggingOut = ExternalServiceAccount.NETEASE in activeLogouts
                     )
                 )
@@ -85,15 +97,9 @@ class AccountsViewModel @Inject constructor(
                 add(
                     ExternalAccountUiModel(
                         service = ExternalServiceAccount.QQ_MUSIC,
-                        title = "QQ Music",
-                        accountLabel = qqMusicRepository.userNickname
-                            ?.takeIf { it.isNotBlank() }
-                            ?: "QQ Music account connected",
-                        syncedContentLabel = formatCount(
-                            count = qqPlaylistCount,
-                            singular = "synced playlist",
-                            plural = "synced playlists"
-                        ),
+                        accountLabel = qqMusicRepository.userNickname?.trim()?.takeIf { it.isNotEmpty() },
+                        syncedPlaylistCount = qqPlaylistCount,
+                        isSyncing = ExternalServiceAccount.QQ_MUSIC in activeSyncs,
                         isLoggingOut = ExternalServiceAccount.QQ_MUSIC in activeLogouts
                     )
                 )
@@ -111,6 +117,70 @@ class AccountsViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
 
+    fun sync(service: ExternalServiceAccount) {
+        if (service in syncingServices.value || service in loggingOutServices.value) return
+
+        viewModelScope.launch {
+            syncingServices.update { it + service }
+            try {
+                when (service) {
+                    ExternalServiceAccount.NETEASE -> {
+                        withContext(Dispatchers.IO) {
+                            neteaseRepository.syncAllPlaylistsAndSongs()
+                        }.fold(
+                            onSuccess = { summary ->
+                                _syncEvents.emit(
+                                    AccountsSyncEvent(
+                                        service = service,
+                                        success = true,
+                                        playlistCount = summary.playlistCount,
+                                        songCount = summary.syncedSongCount
+                                    )
+                                )
+                            },
+                            onFailure = { error ->
+                                _syncEvents.emit(
+                                    AccountsSyncEvent(
+                                        service = service,
+                                        success = false,
+                                        errorMessage = error.message
+                                    )
+                                )
+                            }
+                        )
+                    }
+                    ExternalServiceAccount.QQ_MUSIC -> {
+                        withContext(Dispatchers.IO) {
+                            qqMusicRepository.syncAllPlaylistsAndSongs()
+                        }.fold(
+                            onSuccess = { summary ->
+                                _syncEvents.emit(
+                                    AccountsSyncEvent(
+                                        service = service,
+                                        success = true,
+                                        playlistCount = summary.playlistCount,
+                                        songCount = summary.syncedSongCount
+                                    )
+                                )
+                            },
+                            onFailure = { error ->
+                                _syncEvents.emit(
+                                    AccountsSyncEvent(
+                                        service = service,
+                                        success = false,
+                                        errorMessage = error.message
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+            } finally {
+                syncingServices.update { it - service }
+            }
+        }
+    }
+
     fun logout(service: ExternalServiceAccount) {
         if (service in loggingOutServices.value) return
 
@@ -118,22 +188,16 @@ class AccountsViewModel @Inject constructor(
             loggingOutServices.update { it + service }
             try {
                 runCatching {
-                    when (service) {
-                        ExternalServiceAccount.NETEASE -> neteaseRepository.logout()
-                        ExternalServiceAccount.QQ_MUSIC -> qqMusicRepository.logout()
+                    withContext(Dispatchers.IO) {
+                        when (service) {
+                            ExternalServiceAccount.NETEASE -> neteaseRepository.logout()
+                            ExternalServiceAccount.QQ_MUSIC -> qqMusicRepository.logout()
+                        }
                     }
                 }
             } finally {
                 loggingOutServices.update { it - service }
             }
-        }
-    }
-
-    private fun formatCount(count: Int, singular: String, plural: String): String {
-        return if (count == 1) {
-            "1 $singular"
-        } else {
-            "$count $plural"
         }
     }
 }

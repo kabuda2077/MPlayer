@@ -1,7 +1,10 @@
 package com.theveloper.pixelplay.data.network.qqmusic
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -9,16 +12,20 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import java.util.zip.InflaterInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Singleton
 class QqMusicApiService @Inject constructor(
@@ -27,6 +34,11 @@ class QqMusicApiService @Inject constructor(
     // Use newBuilder() to share the base connection pool and dispatcher.
     baseOkHttpClient: OkHttpClient
 ) {
+    data class QqRecommendBatchRaw(
+        val feedRaw: String?,
+        val newSongsRaw: String?,
+        val songlistsRaw: String?
+    )
 
     data class SearchSongResult(
         /** QQ Music's numeric song identifier used by the lyric API, not a Room library id. */
@@ -39,6 +51,7 @@ class QqMusicApiService @Inject constructor(
         val durationMs: Long
     )
 
+    private val cookieLock = Any()
     private val cookieStore: MutableMap<String, MutableList<Cookie>> = mutableMapOf()
 
     @Volatile
@@ -48,20 +61,24 @@ class QqMusicApiService @Inject constructor(
         .cookieJar(object : CookieJar {
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
                 val host = url.host
-                val list = cookieStore.getOrPut(host) { mutableListOf() }
-                list.removeAll { c -> cookies.any { it.name == c.name } }
-                list.addAll(cookies)
+                synchronized(cookieLock) {
+                    val list = cookieStore.getOrPut(host) { mutableListOf() }
+                    list.removeAll { c -> cookies.any { it.name == c.name } }
+                    list.addAll(cookies)
+                }
             }
 
             override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                return cookieStore[url.host] ?: emptyList()
+                return synchronized(cookieLock) {
+                    cookieStore[url.host]?.toList() ?: emptyList()
+                }
             }
         })
         .addInterceptor(com.theveloper.pixelplay.data.remote.qqmusic.QQMusicEncryptInterceptor(
             com.theveloper.pixelplay.data.remote.qqmusic.QQSignGenerator(context)
         ))
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
     fun hasLogin(): Boolean {
@@ -73,14 +90,18 @@ class QqMusicApiService @Inject constructor(
     fun setPersistedCookies(cookies: Map<String, String>) {
         persistedCookies = cookies.toMap()
         logCookieKeyDiagnostics("setPersistedCookies")
-        seedCookieJar("y.qq.com")
-        seedCookieJar("u6.y.qq.com")
-        seedCookieJar("u.y.qq.com")
-        seedCookieJar("c.y.qq.com")
+        synchronized(cookieLock) {
+            seedCookieJarLocked("y.qq.com")
+            seedCookieJarLocked("u6.y.qq.com")
+            seedCookieJarLocked("u.y.qq.com")
+            seedCookieJarLocked("c.y.qq.com")
+        }
     }
 
     fun logout() {
-        cookieStore.clear()
+        synchronized(cookieLock) {
+            cookieStore.clear()
+        }
         persistedCookies = emptyMap()
     }
 
@@ -306,7 +327,7 @@ class QqMusicApiService @Inject constructor(
         searchSongsFromClientSearch(trimmed, page, pageSize)
     }
 
-    private fun searchSongsFromAdaptor(keyword: String, page: Int, pageSize: Int): List<SearchSongResult> {
+    private suspend fun searchSongsFromAdaptor(keyword: String, page: Int, pageSize: Int): List<SearchSongResult> {
         return runCatching {
             val searchId = buildSearchId()
             val comm = mapOf(
@@ -393,7 +414,7 @@ class QqMusicApiService @Inject constructor(
             .replace(Regex("<[^>]+>"), "")
     }
 
-    private fun searchSongsFromClientSearch(keyword: String, page: Int, pageSize: Int): List<SearchSongResult> {
+    private suspend fun searchSongsFromClientSearch(keyword: String, page: Int, pageSize: Int): List<SearchSongResult> {
         return runCatching {
             val encodedKeyword = java.net.URLEncoder.encode(keyword, "UTF-8")
             val url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=$page&n=$pageSize&w=$encodedKeyword&format=json"
@@ -578,6 +599,93 @@ class QqMusicApiService @Inject constructor(
         makePostRequest("https://u.y.qq.com/cgi-bin/musicu.fcg", payload)
     }
 
+    suspend fun getRecommendHomeBatch(
+        page: Int = 1,
+        direction: Int = 0,
+        shelfCount: Int = 0,
+        exposedShelfIds: List<String> = emptyList(),
+        newSongType: Int = 5,
+        songlistFrom: Int = 0,
+        songlistSize: Int = 20
+    ): QqRecommendBatchRaw = withContext(Dispatchers.IO) {
+        val payload = JSONObject(
+            mapOf(
+                "comm" to mapOf(
+                    "ct" to 11,
+                    "cv" to "1003006",
+                    "v" to "1003006",
+                    "os_ver" to "15",
+                    "phonetype" to "24122RKC7C",
+                    "tmeAppID" to "qqmusiclight",
+                    "nettype" to "NETWORK_WIFI",
+                    "udid" to "0"
+                ),
+                "feed" to mapOf(
+                    "module" to "music.recommend.RecommendFeed",
+                    "method" to "get_recommend_feed",
+                    "param" to mapOf(
+                        "direction" to direction,
+                        "page" to page,
+                        "s_num" to shelfCount,
+                        "v_cache" to exposedShelfIds
+                    )
+                ),
+                "newSongs" to mapOf(
+                    "module" to "newsong.NewSongServer",
+                    "method" to "get_new_song_info",
+                    "param" to mapOf("type" to newSongType)
+                ),
+                "songlists" to mapOf(
+                    "module" to "music.playlist.PlaylistSquare",
+                    "method" to "GetRecommendFeed",
+                    "param" to mapOf("From" to songlistFrom, "Size" to songlistSize)
+                )
+            )
+        )
+        val root = JSONObject(makePostRequest("https://u.y.qq.com/cgi-bin/musicu.fcg", payload))
+        fun unwrapModule(key: String): String? {
+            val moduleObj = root.optJSONObject(key) ?: return null
+            if (moduleObj.optInt("code", -1) != 0 && moduleObj.optJSONObject("data") == null) return null
+            return JSONObject().put("request", moduleObj).toString()
+        }
+        QqRecommendBatchRaw(
+            feedRaw = unwrapModule("feed"),
+            newSongsRaw = unwrapModule("newSongs"),
+            songlistsRaw = unwrapModule("songlists")
+        )
+    }
+
+    suspend fun getTopListDetailsBatch(
+        topIds: List<Int>,
+        count: Int = 6
+    ): Map<Int, String> = withContext(Dispatchers.IO) {
+        if (topIds.isEmpty()) return@withContext emptyMap()
+        val payloadMap = linkedMapOf<String, Any>(
+            "comm" to mapOf("ct" to 11, "cv" to "1003006")
+        )
+        topIds.forEachIndexed { index, topId ->
+            payloadMap["top_$index"] = mapOf(
+                "module" to "music.musicToplist.Toplist",
+                "method" to "GetDetail",
+                "param" to mapOf(
+                    "topId" to topId,
+                    "offset" to 0,
+                    "num" to count,
+                    "withTags" to true
+                )
+            )
+        }
+        val root = JSONObject(makePostRequest("https://u.y.qq.com/cgi-bin/musicu.fcg", JSONObject(payloadMap)))
+        buildMap {
+            topIds.forEachIndexed { index, topId ->
+                val moduleObj = root.optJSONObject("top_$index") ?: return@forEachIndexed
+                if (moduleObj.optInt("code", -1) == 0 || moduleObj.optJSONObject("data") != null) {
+                    put(topId, JSONObject().put("request", moduleObj).toString())
+                }
+            }
+        }
+    }
+
     suspend fun getTopListDetail(topId: Int, offset: Int = 0, count: Int = 100): String = withContext(Dispatchers.IO) {
         val payload = JSONObject(
             mapOf(
@@ -690,7 +798,7 @@ class QqMusicApiService @Inject constructor(
      * QQ Music FCG endpoints often return application/octet-stream with
      * a 5-byte length prefix followed by Zlib-compressed JSON.
      */
-    private fun makeGetRequest(url: String): String {
+    private suspend fun makeGetRequest(url: String): String {
         val requestBuilder = Request.Builder()
             .url(url)
             .header("Referer", "https://y.qq.com/")
@@ -698,8 +806,7 @@ class QqMusicApiService @Inject constructor(
 
         buildPersistedCookieHeader()?.let { requestBuilder.header("Cookie", it) }
 
-        return okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-            val bodyBytes = response.body.bytes()
+        return executeCallCancellable(okHttpClient.newCall(requestBuilder.build())) { response, bodyBytes ->
             if (!response.isSuccessful) {
                 Timber.w("QqMusicApiService GET request failed: HTTP ${response.code}")
             }
@@ -707,7 +814,7 @@ class QqMusicApiService @Inject constructor(
         }
     }
 
-    private fun makePostRequest(url: String, payload: JSONObject): String {
+    private suspend fun makePostRequest(url: String, payload: JSONObject): String {
         logCookieKeyDiagnostics("makePostRequest")
 
         val requestBuilder = Request.Builder()
@@ -726,13 +833,42 @@ class QqMusicApiService @Inject constructor(
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
-        return okHttpClient.newCall(request).execute().use { response ->
-            val bodyBytes = response.body.bytes()
+        return executeCallCancellable(okHttpClient.newCall(request)) { response, bodyBytes ->
             if (!response.isSuccessful) {
                 Timber.w("QqMusicApiService POST request failed: HTTP ${response.code}")
             }
             decompressIfNeeded(bodyBytes)
         }
+    }
+
+    private suspend fun <T> executeCallCancellable(
+        call: Call,
+        transform: (Response, ByteArray) -> T
+    ): T = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) {
+                    continuation.resumeWithException(e)
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                response.use { res ->
+                    try {
+                        val bytes = res.body.bytes()
+                        val result = transform(res, bytes)
+                        if (continuation.isActive) {
+                            continuation.resume(result)
+                        }
+                    } catch (e: Exception) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(e)
+                        }
+                    }
+                }
+            }
+        })
     }
 
     /**
@@ -777,7 +913,7 @@ class QqMusicApiService @Inject constructor(
         return persistedCookies.entries.joinToString("; ") { (k, v) -> "$k=$v" }
     }
 
-    private fun seedCookieJar(host: String) {
+    private fun seedCookieJarLocked(host: String) {
         val list = cookieStore.getOrPut(host) { mutableListOf() }
         persistedCookies.forEach { (name, value) ->
             val c = Cookie.Builder()

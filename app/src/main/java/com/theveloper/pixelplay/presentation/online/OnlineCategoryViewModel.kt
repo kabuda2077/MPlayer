@@ -7,20 +7,20 @@ import com.theveloper.pixelplay.data.model.OnlineBrowsePlatform
 import com.theveloper.pixelplay.data.model.RemotePlaylistReference
 import com.theveloper.pixelplay.data.network.netease.NeteaseApiService
 import com.theveloper.pixelplay.data.network.qqmusic.QqMusicApiService
+import com.theveloper.pixelplay.data.recommendation.ExploreCategoryArtworkRepository
 import com.theveloper.pixelplay.data.recommendation.RecommendationJson
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import timber.log.Timber
-import java.util.Locale
-import javax.inject.Inject
 
 data class OnlineCategoryUiState(
     val title: String = "",
@@ -29,6 +29,8 @@ data class OnlineCategoryUiState(
     val platform: OnlineBrowsePlatform = OnlineBrowsePlatform.NETEASE,
     val playlists: List<RemotePlaylistReference> = emptyList(),
     val isLoading: Boolean = true,
+    val isLoadingMore: Boolean = false,
+    val canLoadMore: Boolean = true,
     val error: String? = null
 )
 
@@ -36,8 +38,15 @@ data class OnlineCategoryUiState(
 class OnlineCategoryViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val neteaseApiService: NeteaseApiService,
-    private val qqMusicApiService: QqMusicApiService
+    private val qqMusicApiService: QqMusicApiService,
+    private val artworkRepository: ExploreCategoryArtworkRepository
 ) : ViewModel() {
+
+    private data class CachedCategoryResult(
+        val playlists: List<RemotePlaylistReference>,
+        val page: Int,
+        val canLoadMore: Boolean
+    )
 
     val title: String = savedStateHandle.get<String>("title").orEmpty().ifBlank { "探索分类" }
     val subtitle: String = savedStateHandle.get<String>("subtitle").orEmpty()
@@ -47,7 +56,10 @@ class OnlineCategoryViewModel @Inject constructor(
         OnlineBrowsePlatform.valueOf(savedStateHandle.get<String>("platform").orEmpty())
     }.getOrDefault(OnlineBrowsePlatform.NETEASE)
 
-    private val platformCache = mutableMapOf<OnlineBrowsePlatform, List<RemotePlaylistReference>>()
+    private val categorySpec: ExploreCategorySpec? = findExploreCategory(categoryKey)
+    private val resultCache = mutableMapOf<OnlineBrowsePlatform, CachedCategoryResult>()
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         OnlineCategoryUiState(
@@ -65,30 +77,8 @@ class OnlineCategoryViewModel @Inject constructor(
     }
 
     fun switchPlatform(platform: OnlineBrowsePlatform) {
-        if (_uiState.value.platform == platform) return
-
-        // 优先使用内存缓存，单次原子更新，完全无缝瞬切
-        val cached = platformCache[platform]
-        if (!cached.isNullOrEmpty()) {
-            _uiState.update {
-                it.copy(
-                    platform = platform,
-                    playlists = cached,
-                    isLoading = false,
-                    error = null
-                )
-            }
-            return
-        }
-
-        // 未缓存时标记加载，但保留当前列表高度，防止页面塌陷跳动
-        _uiState.update {
-            it.copy(
-                platform = platform,
-                isLoading = true,
-                error = null
-            )
-        }
+        val current = _uiState.value
+        if (current.platform == platform) return
         loadPlaylists(platform)
     }
 
@@ -96,61 +86,146 @@ class OnlineCategoryViewModel @Inject constructor(
         loadPlaylists(_uiState.value.platform, force = true)
     }
 
-    private fun loadPlaylists(platform: OnlineBrowsePlatform, force: Boolean = false) {
-        viewModelScope.launch {
-            if (!force) {
-                val cached = platformCache[platform]
-                if (!cached.isNullOrEmpty()) {
-                    _uiState.update {
-                        it.copy(
-                            platform = platform,
-                            playlists = cached,
-                            isLoading = false,
-                            error = null
+    fun loadMore() {
+        val current = _uiState.value
+        if (current.isLoading || current.isLoadingMore || !current.canLoadMore || current.playlists.isEmpty()) {
+            return
+        }
+        if (loadMoreJob?.isActive == true) return
+
+        val cachedPage = resultCache[current.platform]?.page ?: 1
+        val nextPage = cachedPage + 1
+
+        loadMoreJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMore = true) }
+            try {
+                val incoming = withContext(Dispatchers.IO) {
+                    when (current.platform) {
+                        OnlineBrowsePlatform.NETEASE -> fetchNeteaseCategoryPlaylists(
+                            key = categoryKey,
+                            offset = current.playlists.size
+                        )
+                        OnlineBrowsePlatform.QQ -> fetchQqCategoryPlaylists(
+                            key = categoryKey,
+                            page = nextPage
                         )
                     }
+                }
+                val latest = _uiState.value
+                if (latest.platform != current.platform) {
                     return@launch
                 }
+                val existingIds = latest.playlists.mapTo(HashSet()) { it.remoteId }
+                val deduplicated = incoming.filterNot { it.remoteId in existingIds }
+                val merged = latest.playlists + deduplicated
+                val hasMore = incoming.size >= PAGE_SIZE && deduplicated.isNotEmpty()
+                resultCache[current.platform] = CachedCategoryResult(merged, nextPage, hasMore)
+                _uiState.update {
+                    it.copy(
+                        playlists = merged,
+                        isLoadingMore = false,
+                        canLoadMore = hasMore
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to load more category playlists platform=%s key=%s", current.platform, categoryKey)
+                _uiState.update { it.copy(isLoadingMore = false, canLoadMore = false) }
             }
+        }
+    }
 
-            _uiState.update { it.copy(platform = platform, isLoading = true, error = null) }
+    private fun loadPlaylists(
+        platform: OnlineBrowsePlatform,
+        force: Boolean = false
+    ) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
 
+        if (!force) {
+            val cached = resultCache[platform]
+            if (cached != null && cached.playlists.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        platform = platform,
+                        playlists = cached.playlists,
+                        isLoading = false,
+                        isLoadingMore = false,
+                        canLoadMore = cached.canLoadMore,
+                        error = null
+                    )
+                }
+                return
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                platform = platform,
+                isLoading = true,
+                isLoadingMore = false,
+                canLoadMore = true,
+                error = null
+            )
+        }
+
+        loadJob = viewModelScope.launch {
             try {
                 val playlists = withContext(Dispatchers.IO) {
                     when (platform) {
-                        OnlineBrowsePlatform.NETEASE -> fetchNeteaseCategoryPlaylists(categoryKey)
-                        OnlineBrowsePlatform.QQ -> fetchQqCategoryPlaylists(categoryKey)
+                        OnlineBrowsePlatform.NETEASE -> fetchNeteaseCategoryPlaylists(
+                            key = categoryKey,
+                            offset = 0
+                        )
+                        OnlineBrowsePlatform.QQ -> fetchQqCategoryPlaylists(
+                            key = categoryKey,
+                            page = 1
+                        )
                     }
                 }
-                platformCache[platform] = playlists
+                val hasMore = playlists.size >= PAGE_SIZE
+                resultCache[platform] = CachedCategoryResult(playlists, page = 1, canLoadMore = hasMore)
+                val coverUrls = playlists.mapNotNull { it.artworkUri }
+                if (coverUrls.isNotEmpty()) {
+                    artworkRepository.seedArtwork(platform, categoryKey, coverUrls)
+                }
                 _uiState.update {
                     it.copy(
                         platform = platform,
                         playlists = playlists,
                         isLoading = false,
+                        isLoadingMore = false,
+                        canLoadMore = hasMore,
                         error = null
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to load category playlists for platform=%s, key=%s", platform, categoryKey)
-                _uiState.update { it.copy(isLoading = false, error = e.message ?: "加载歌单失败，请重试") }
+                _uiState.update {
+                    it.copy(
+                        platform = platform,
+                        isLoading = false,
+                        isLoadingMore = false,
+                        error = e.message ?: "加载歌单失败，请重试"
+                    )
+                }
             }
         }
     }
 
-    private suspend fun fetchNeteaseCategoryPlaylists(key: String): List<RemotePlaylistReference> {
-        val neteaseCat = when (key) {
-            "华语流行" -> "华语"
-            "欧美潮流" -> "欧美"
-            "摇滚力量" -> "摇滚"
-            "说唱嘻哈" -> "说唱"
-            "轻松治愈" -> "治愈"
-            "经典怀旧" -> "怀旧"
-            "动漫游戏" -> "ACG"
-            "电音派对" -> "电子"
-            else -> key
-        }
-        val raw = neteaseApiService.getTopPlaylists(category = neteaseCat, limit = 30)
+    private suspend fun fetchNeteaseCategoryPlaylists(
+        key: String,
+        offset: Int
+    ): List<RemotePlaylistReference> {
+        val neteaseCat = categorySpec?.neteaseCategory ?: key
+        val raw = neteaseApiService.getTopPlaylists(
+            category = neteaseCat,
+            limit = PAGE_SIZE,
+            offset = offset
+        )
         val parsed = RecommendationJson.parseNeteasePlaylists(raw)
         return parsed.map { ref ->
             if (ref.subtitle.isNullOrBlank() && ref.songCount > 0) {
@@ -161,57 +236,20 @@ class OnlineCategoryViewModel @Inject constructor(
         }
     }
 
-    private suspend fun fetchQqCategoryPlaylists(key: String): List<RemotePlaylistReference> {
-        val qqQuery = when (key) {
-            "华语流行" -> "华语流行"
-            "欧美潮流" -> "欧美流行"
-            "摇滚力量" -> "摇滚"
-            "说唱嘻哈" -> "说唱"
-            "轻松治愈" -> "治愈轻音乐"
-            "经典怀旧" -> "经典老歌"
-            "动漫游戏" -> "ACG二次元"
-            "电音派对" -> "电音EDM"
-            else -> key
-        }
-        val raw = qqMusicApiService.searchPlaylists(keyword = qqQuery, page = 1, pageSize = 30)
-        val root = JSONObject(raw)
-        val items = root.optJSONObject("request")
-            ?.optJSONObject("data")
-            ?.optJSONObject("body")
-            ?.optJSONArray("item_songlist")
-            ?: JSONArray()
+    private suspend fun fetchQqCategoryPlaylists(
+        key: String,
+        page: Int
+    ): List<RemotePlaylistReference> {
+        val qqQuery = categorySpec?.qqQuery ?: key
+        val raw = qqMusicApiService.searchPlaylists(
+            keyword = qqQuery,
+            page = page,
+            pageSize = PAGE_SIZE
+        )
+        return RecommendationJson.parseQqSearchPlaylists(raw)
+    }
 
-        return buildList {
-            for (i in 0 until items.length()) {
-                val it = items.optJSONObject(i) ?: continue
-                val id = it.optString("dissid").takeIf { it.isNotBlank() } ?: continue
-                val rawTitle = it.optString("dissname").ifBlank { "未命名歌单" }
-                val cleanTitle = rawTitle.replace("<em>", "").replace("</em>", "")
-                val logo = it.optString("logo")
-                    .ifBlank { it.optString("imgurl") }
-                    .takeIf { it.isNotBlank() }
-                val songCount = it.optInt("songnum", 0)
-                val listenNum = it.optLong("listennum", 0L)
-                val subtitleStr = if (listenNum >= 10000) {
-                    String.format(Locale.getDefault(), "%.1f万次播放", listenNum / 10000f)
-                } else if (listenNum > 0) {
-                    "${listenNum}次播放"
-                } else if (songCount > 0) {
-                    "${songCount} 首歌曲"
-                } else {
-                    "精选歌单"
-                }
-                add(
-                    RemotePlaylistReference(
-                        platform = OnlineBrowsePlatform.QQ,
-                        remoteId = id,
-                        title = cleanTitle,
-                        subtitle = subtitleStr,
-                        artworkUri = logo,
-                        songCount = songCount
-                    )
-                )
-            }
-        }
+    private companion object {
+        const val PAGE_SIZE = 30
     }
 }

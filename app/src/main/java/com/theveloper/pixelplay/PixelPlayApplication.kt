@@ -66,6 +66,12 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
     @Inject
     lateinit var onlineRecommendationRepository: dagger.Lazy<com.theveloper.pixelplay.data.recommendation.OnlineRecommendationRepository>
 
+    @Inject
+    lateinit var neteaseRepository: dagger.Lazy<com.theveloper.pixelplay.data.netease.NeteaseRepository>
+
+    @Inject
+    lateinit var qqMusicRepository: dagger.Lazy<com.theveloper.pixelplay.data.qqmusic.QqMusicRepository>
+
     private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     // AÑADE EL COMPANION OBJECT
@@ -116,6 +122,12 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
         advancedPerformanceDiagnosticsController.get().start(startupScope)
 
         startupScope.launch {
+            runCatching { onlineRecommendationRepository.get().warmupCache() }
+            runCatching { neteaseRepository.get().ensureAuthInitialized() }
+            runCatching { qqMusicRepository.get().ensureAuthInitialized() }
+        }
+
+        startupScope.launch {
             AlbumArtUtils.migrateLegacyCacheLocation(this@PixelPlayApplication)
             val savedLimit = runCatching {
                 userPreferencesRepository.get().albumArtCacheLimitMbFlow.first()
@@ -129,9 +141,6 @@ class PixelPlayApplication : Application(), ImageLoaderFactory, Configuration.Pr
             if (onlineAudioCacheLimit != null) {
                 onlineAudioCacheManager.get().configuredCacheLimitMb = onlineAudioCacheLimit
                 onlineAudioCacheManager.get().cleanCacheIfNeeded()
-            }
-            runCatching {
-                onlineRecommendationRepository.get().warmupCache()
             }
         }
     }

@@ -83,10 +83,6 @@
     <string name="search_history_clear_confirm">清空</string>
     <string name="search_history_cancel">取消</string>
     <string name="search_categories_title">探索分类</string>
-    <string name="search_scope_all">全部</string>
-    <string name="search_scope_library">资料库</string>
-    <string name="search_scope_online">在线</string>
-    <string name="search_no_library_results">资料库中未找到结果</string>
     <string name="search_popular_title">热门搜索</string>
     <string name="search_cd_search_icon">搜索</string>
     <string name="search_cd_clear_search_query">清除搜索</string>
@@ -96,13 +92,32 @@
     <string name="search_try_different_or_filters">尝试不同的搜索词或检查您的过滤条件。</string>
     <string name="search_no_results_found">未找到结果。</string>
     <string name="search_online_error">在线搜索失败。</string>
-    <string name="search_online_action_play_next">下一首播放</string>
-    <string name="search_online_action_add_to_queue">加入队列</string>
-    <string name="search_online_action_favorite">收藏到资料库</string>
     <string name="search_online_action_add_to_playlist">加入歌单</string>
     <string name="search_online_save_download_required">下载后可加入资料库</string>
     <string name="search_online_saved_to_favorites">已收藏到资料库</string>
     <string name="search_online_save_failed">保存失败，请稍后重试</string>
+    <string name="explore_style_mandopop">华语流行</string>
+    <string name="explore_style_mandopop_sub">热歌与流行金曲</string>
+    <string name="explore_style_western">欧美潮流</string>
+    <string name="explore_style_western_sub">全球榜单先锋</string>
+    <string name="explore_style_rock">摇滚力量</string>
+    <string name="explore_style_rock_sub">吉他与现场狂想</string>
+    <string name="explore_style_hiphop">说唱嘻哈</string>
+    <string name="explore_style_hiphop_sub">节拍与街头律动</string>
+    <string name="explore_style_folk">民谣原声</string>
+    <string name="explore_style_folk_sub">木吉他与叙事诗意</string>
+    <string name="explore_style_electronic">电子舞曲</string>
+    <string name="explore_style_electronic_sub">低音脉动与氛围合成</string>
+    <string name="explore_style_acg">动漫游戏</string>
+    <string name="explore_style_acg_sub">二次元与原声精选</string>
+    <string name="explore_style_chill">轻音治愈</string>
+    <string name="explore_style_chill_sub">纯音乐与静心氛围</string>
+    <string name="category_platform_netease">网易云</string>
+    <string name="category_platform_qq">QQ 音乐</string>
+    <string name="category_loading_playlists">正在获取精选歌单…</string>
+    <string name="category_empty_playlists">暂无相关分类歌单</string>
+    <string name="category_load_more">正在加载更多…</string>
+    <string name="online_browse_title">在线</string>
 
     <!-- ArtistDetailScreen -->
     <string name="artist_cd_play_title">播放 %1$s</string>

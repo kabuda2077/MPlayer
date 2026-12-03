@@ -640,9 +640,9 @@ class LyricsRepositoryImplTest {
     @Test
     fun transientPluginLyrics_surviveRepositoryRecreationUsingSourceAwareKey() = runTest {
         val sources = listOf(
+            "netease-search" to "netease://123456",
             "qq-search" to "qqmusic://mid-1",
-            "kugou-search" to "kugou://hash-1",
-            "kuwo-search" to "kuwo://music-1"
+            "kugou-search" to "kugou://hash-1"
         )
 
         for ((id, sourceUri) in sources) {

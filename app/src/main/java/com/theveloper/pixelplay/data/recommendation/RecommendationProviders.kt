@@ -71,29 +71,30 @@ class NeteaseRecommendationProvider @Inject constructor(
                 }
                 val newSongs = async { safeRaw { api.getPersonalizedNewSongs() } }
                 val playlists = async { loadNeteasePlaylistRecommendations(loggedIn) }
-                val charts = async { loadChartPreviews(defaultCharts) }
 
-                val dailyResult = daily.await()
-                val newSongsResult = newSongs.await()
-                val playlistResult = playlists.await()
-
-                fun buildSections(chartItems: List<RemoteChartReference>): List<RecommendationSection> = buildList {
-                    dailyResult.getOrNull()?.let { raw ->
+                val cachedCharts = defaultCharts.map { chartCache[it.remoteId] ?: it }
+                fun buildSections(
+                    dailyResult: Result<String>?,
+                    newSongsResult: Result<String>?,
+                    playlistResult: Result<List<RemotePlaylistReference>>?,
+                    chartItems: List<RemoteChartReference>
+                ): List<RecommendationSection> = buildList {
+                    dailyResult?.getOrNull()?.let { raw ->
                         val songs = RecommendationJson.parseNeteaseSongs(raw).take(6)
                         if (songs.isNotEmpty()) add(songSection("daily", "每日推荐", RecommendationSectionKind.DAILY_SONGS, songs))
                     }
-                    newSongsResult.getOrNull()?.let { raw ->
+                    newSongsResult?.getOrNull()?.let { raw ->
                         val songs = RecommendationJson.parseNeteaseSongs(raw).take(6)
                         if (songs.isNotEmpty()) add(songSection("new", "新歌速递", RecommendationSectionKind.NEW_SONGS, songs))
                     }
-                    playlistResult.getOrNull()?.let { playlists ->
-                        if (playlists.isNotEmpty()) {
+                    playlistResult?.getOrNull()?.let { list ->
+                        if (list.isNotEmpty()) {
                             add(
                                 RecommendationSection(
                                     id = "playlists",
                                     title = if (loggedIn) "推荐歌单" else "热门歌单",
                                     kind = RecommendationSectionKind.RECOMMENDED_PLAYLISTS,
-                                    items = playlists,
+                                    items = list,
                                     hasMore = true
                                 )
                             )
@@ -102,15 +103,24 @@ class NeteaseRecommendationProvider @Inject constructor(
                     add(chartSection(chartItems))
                 }
 
-                // Core recommendation arrived: emit partial page immediately!
-                val cachedCharts = defaultCharts.map { chartCache[it.remoteId] ?: it }
-                val partialSections = buildSections(cachedCharts)
+                val dailyResult = daily.await()
+                val newSongsResult = newSongs.await()
+                if (!playlists.isCompleted) {
+                    val earlySections = buildSections(dailyResult, newSongsResult, null, cachedCharts)
+                    if (earlySections.size > 1) {
+                        onPartialPage(page(earlySections))
+                    }
+                }
+                val playlistResult = playlists.await()
+
+                // Core recommendation arrived: emit partial page immediately before fetching below-the-fold charts.
+                val partialSections = buildSections(dailyResult, newSongsResult, playlistResult, cachedCharts)
                 if (partialSections.isNotEmpty()) {
                     onPartialPage(page(partialSections))
                 }
 
-                val chartReferences = charts.await()
-                page(buildSections(chartReferences))
+                val chartReferences = loadChartPreviews(defaultCharts)
+                page(buildSections(dailyResult, newSongsResult, playlistResult, chartReferences))
             }
         }
     }
@@ -254,10 +264,21 @@ class QqMusicRecommendationProvider @Inject constructor(
                     items = charts
                 )
 
-                val feed = async { loadQqHomeFeed() }
-                val newSongs = async { safeRaw { api.getRecommendNewSongs() } }
-                val playlists = async { safeRaw { api.getRecommendSonglists() } }
-                val chartPreviews = async { loadChartPreviews(chartEntries) }
+                val batch = runCatching { api.getRecommendHomeBatch() }.getOrNull()
+                val feed = async {
+                    batch?.feedRaw?.let { raw ->
+                        runCatching { RecommendationJson.parseQqHomeFeed(raw) }
+                            .onFailure { Timber.w(it, "Recommendation[QqHomeFeed] batch parse failed") }
+                    } ?: loadQqHomeFeed()
+                }
+                val newSongs = async {
+                    batch?.newSongsRaw?.let { Result.success(it) }
+                        ?: safeRaw { api.getRecommendNewSongs() }
+                }
+                val playlists = async {
+                    batch?.songlistsRaw?.let { Result.success(it) }
+                        ?: safeRaw { api.getRecommendSonglists() }
+                }
                 val feedSections = feed.await().getOrNull().orEmpty()
                     .take(MAX_HOME_FEED_SECTIONS)
                     .map { section ->
@@ -272,7 +293,7 @@ class QqMusicRecommendationProvider @Inject constructor(
                     if (songs.isNotEmpty()) feedSongsBySectionId[section.id] = songs.take(MAX_SECTION_SONGS)
                 }
                 val cachedCharts = chartEntries.map { qqChartCache[it.remoteId] ?: it }
-                if (feedSections.isNotEmpty()) {
+                if (feedSections.isNotEmpty() && (!newSongs.isCompleted || !playlists.isCompleted)) {
                     onPartialPage(page(feedSections + chartSection(cachedCharts)))
                 }
                 val otherSections = buildList {
@@ -287,8 +308,11 @@ class QqMusicRecommendationProvider @Inject constructor(
                         )
                     }
                 }
-                onPartialPage(page(feedSections + otherSections + chartSection(cachedCharts)))
-                page(feedSections + otherSections + chartSection(chartPreviews.await()))
+                val coreSections = feedSections + otherSections
+                if (coreSections.isNotEmpty()) {
+                    onPartialPage(page(coreSections + chartSection(cachedCharts)))
+                }
+                page(coreSections + chartSection(loadChartPreviews(chartEntries)))
             }
         }
     }
@@ -337,12 +361,15 @@ class QqMusicRecommendationProvider @Inject constructor(
         if (now - qqChartCacheTime < 3600_000L && references.all { qqChartCache.containsKey(it.remoteId) }) {
             return references.mapNotNull { qqChartCache[it.remoteId] }
         }
+        val topIds = references.mapNotNull { it.remoteId.toIntOrNull() }
+        val batchRaw = runCatching { api.getTopListDetailsBatch(topIds, count = 6) }.getOrNull().orEmpty()
         val enriched = coroutineScope {
             references.map { reference ->
                 async {
                     runCatching {
                         val id = reference.remoteId.toIntOrNull() ?: return@runCatching reference
-                        val songs = RecommendationJson.parseQqSongs(api.getTopListDetail(id, count = 6))
+                        val raw = batchRaw[id] ?: api.getTopListDetail(id, count = 6)
+                        val songs = RecommendationJson.parseQqSongs(raw)
                         reference.copy(
                             previewArtworkUris = songs.mapNotNull { it.song.albumArtUriString }.distinct().take(4),
                             previewTracks = songs.take(3).map { ChartPreviewTrack(it.song.title, it.song.displayArtist) }
@@ -630,6 +657,46 @@ internal object RecommendationJson {
             .mapNotNull { qqPlaylist(it) }
             .distinctBy { it.remoteId }
             .toList()
+    }
+
+    fun parseQqSearchPlaylists(raw: String): List<RemotePlaylistReference> {
+        val root = JSONObject(raw)
+        val items = root.optJSONObject("request")
+            ?.optJSONObject("data")
+            ?.optJSONObject("body")
+            ?.optJSONArray("item_songlist")
+            ?: return emptyList()
+
+        return buildList {
+            for (i in 0 until items.length()) {
+                val it = items.optJSONObject(i) ?: continue
+                val id = it.optString("dissid").takeIf { it.isNotBlank() } ?: continue
+                val rawTitle = it.optString("dissname").ifBlank { "未命名歌单" }
+                val cleanTitle = rawTitle.replace("<em>", "").replace("</em>", "")
+                val logo = it.optString("logo")
+                    .ifBlank { it.optString("imgurl") }
+                    .takeIf { it.isNotBlank() }
+                    ?.let { url -> OnlineSongMapper.normalizeArtworkUrl(url) ?: url }
+                val songCount = it.optInt("songnum", 0)
+                val listenNum = it.optLong("listennum", 0L)
+                val subtitleStr = when {
+                    listenNum >= 10000 -> String.format(java.util.Locale.getDefault(), "%.1f万次播放", listenNum / 10000f)
+                    listenNum > 0 -> "${listenNum}次播放"
+                    songCount > 0 -> "${songCount} 首歌曲"
+                    else -> "精选歌单"
+                }
+                add(
+                    RemotePlaylistReference(
+                        platform = OnlineBrowsePlatform.QQ,
+                        remoteId = id,
+                        title = cleanTitle,
+                        subtitle = subtitleStr,
+                        artworkUri = logo,
+                        songCount = songCount
+                    )
+                )
+            }
+        }
     }
 
     private fun qqPlaylist(item: JSONObject, fallback: JSONObject? = null): RemotePlaylistReference? {
