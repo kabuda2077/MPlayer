@@ -96,7 +96,14 @@ enum class LibraryTabId(
     );
 
     companion object {
-        val defaultOrder: List<LibraryTabId> = entries.toList()
+        val defaultOrder: List<LibraryTabId> = listOf(
+            Playlists,
+            Liked,
+            Artists,
+            Songs,
+            Albums,
+            Folders
+        )
 
         fun fromStableKey(key: String): LibraryTabId? = entries.firstOrNull { it.stableKey == key }
     }

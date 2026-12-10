@@ -232,7 +232,7 @@ internal fun GroupedSongsView(
         isLoading && songs.isEmpty() -> {
             LazyColumn(
                 modifier = Modifier
-                    .padding(start = 12.dp, end = 24.dp, bottom = 6.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                     .clip(
                         RoundedCornerShape(
                             topStart = 26.dp,
@@ -265,29 +265,12 @@ internal fun GroupedSongsView(
             )
         }
         else -> {
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-                state = pullToRefreshState,
-                modifier = Modifier.fillMaxSize(),
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = pullToRefreshState,
-                        isRefreshing = isRefreshing,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
                         modifier = Modifier
                             .padding(
                                 start = 12.dp,
-                                end = if (LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward)) {
-                                    22.dp
-                                } else {
-                                    12.dp
-                                },
+                                end = 12.dp,
                                 bottom = 6.dp
                             )
                             .clip(
@@ -402,7 +385,6 @@ internal fun GroupedSongsView(
                         listState = listState,
                         dragLabelProvider = fastScrollLabelProvider
                     )
-                }
             }
         }
     }

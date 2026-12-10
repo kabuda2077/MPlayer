@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
@@ -231,20 +232,47 @@ fun ExpressiveScrollBar(
     val canScrollForward by remember(listState, gridState) { derivedStateOf { listState?.canScrollForward ?: gridState?.canScrollForward ?: false } }
     val canScrollBackward by remember(listState, gridState) { derivedStateOf { listState?.canScrollBackward ?: gridState?.canScrollBackward ?: false } }
     val canScroll = canScrollForward || canScrollBackward
+    val isScrolling by remember(listState, gridState) {
+        derivedStateOf { listState?.isScrollInProgress == true || gridState?.isScrollInProgress == true }
+    }
+
+    var isPressed by remember(listState, gridState) { mutableStateOf(false) }
+    var isDragging by remember(listState, gridState) { mutableStateOf(false) }
+    val isInteracting = isPressed || isDragging
+
+    var isScrollbarVisible by remember(listState, gridState) { mutableStateOf(false) }
+    LaunchedEffect(isScrolling, isInteracting, canScroll) {
+        if (!canScroll) {
+            isScrollbarVisible = false
+        } else if (isScrolling || isInteracting) {
+            isScrollbarVisible = true
+        } else if (isScrollbarVisible) {
+            delay(1200L)
+            isScrollbarVisible = false
+        }
+    }
+
+    val scrollbarAlpha by animateFloatAsState(
+        targetValue = if (isScrollbarVisible) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (isScrollbarVisible) 150 else 300,
+            easing = FastOutSlowInEasing
+        ),
+        label = "FloatingScrollbarAlpha"
+    )
 
     val listMetricsTracker = remember(listState) { AxisObservationTracker() }
     val gridMetricsTracker = remember(gridState) { AxisObservationTracker() }
     val expandedIndicatorWidth = (indicatorExpandedWidth + indicatorExpandedWidthBoost).coerceAtLeast(thickness)
+    val shouldRenderOverlay = canScroll && (isScrollbarVisible || scrollbarAlpha > 0.01f)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxHeight()
-            .width(if (canScroll) expandedIndicatorWidth + paddingEnd else 0.dp)
+            .width(if (shouldRenderOverlay) expandedIndicatorWidth + paddingEnd else 0.dp)
     ) {
-        if (!canScroll) return@BoxWithConstraints
+        if (!shouldRenderOverlay) return@BoxWithConstraints
 
-        var isPressed by remember(listState, gridState) { mutableStateOf(false) }
-        var isDragging by remember(listState, gridState) { mutableStateOf(false) }
         var dragProgress by remember(listState, gridState) { mutableFloatStateOf(-1f) }
         var pendingScrollIndex by remember(listState, gridState) { mutableIntStateOf(-1) }
         var retainedDragLabel by remember(listState, gridState) { mutableStateOf<String?>(null) }
@@ -252,11 +280,9 @@ fun ExpressiveScrollBar(
         var hasSyncedDisplayedProgress by remember(listState, gridState) { mutableStateOf(false) }
 
         val primaryColor = MaterialTheme.colorScheme.primary
-        val surfaceVariantColor = MaterialTheme.colorScheme.secondaryContainer
+        val surfaceVariantColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
         val innerIcon = Icons.Rounded.UnfoldMore
         val indicatorRightCornerRadiusPx = with(LocalDensity.current) { indicatorRightCornerRadius.toPx() }
-
-        val isInteracting = isPressed || isDragging
         
         val animatedWidth by animateDpAsState(
             targetValue = if (isInteracting) expandedIndicatorWidth else thickness,
@@ -534,6 +560,7 @@ fun ExpressiveScrollBar(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = scrollbarAlpha }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {

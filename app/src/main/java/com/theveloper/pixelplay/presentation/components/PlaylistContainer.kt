@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -101,6 +105,7 @@ fun PlaylistContainer(
     navController: NavController?,
     playerViewModel: PlayerViewModel,
     isAddingToPlaylist: Boolean = false,
+    isGridView: Boolean = false,
     selectedPlaylists: SnapshotStateMap<String, Boolean>? = null,
     filteredPlaylists: List<Playlist> = playlistUiState.playlists,
     currentSortOption: SortOption? = null,
@@ -186,31 +191,32 @@ fun PlaylistContainer(
                     currentSortOption = currentSortOption
                 )
             } else {
-                val playlistPullToRefreshState = rememberPullToRefreshState()
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = onRefresh,
-                    state = playlistPullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = playlistPullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (isGridView) {
+                        PlaylistGridItems(
+                            bottomBarHeight = bottomBarHeight,
+                            navController = navController,
+                            playerViewModel = playerViewModel,
+                            filteredPlaylists = filteredPlaylists,
+                            currentSortOption = currentSortOption,
+                            isSelectionMode = isSelectionMode,
+                            selectedPlaylistIds = selectedPlaylistIds,
+                            onPlaylistLongPress = onPlaylistLongPress,
+                            onPlaylistSelectionToggle = onPlaylistSelectionToggle
+                        )
+                    } else {
+                        PlaylistItems(
+                            bottomBarHeight = bottomBarHeight,
+                            navController = navController,
+                            playerViewModel = playerViewModel,
+                            filteredPlaylists = filteredPlaylists,
+                            currentSortOption = currentSortOption,
+                            isSelectionMode = isSelectionMode,
+                            selectedPlaylistIds = selectedPlaylistIds,
+                            onPlaylistLongPress = onPlaylistLongPress,
+                            onPlaylistSelectionToggle = onPlaylistSelectionToggle
                         )
                     }
-                ) {
-                    PlaylistItems(
-                        bottomBarHeight = bottomBarHeight,
-                        navController = navController,
-                        playerViewModel = playerViewModel,
-                        filteredPlaylists = filteredPlaylists,
-                        currentSortOption = currentSortOption,
-                        isSelectionMode = isSelectionMode,
-                        selectedPlaylistIds = selectedPlaylistIds,
-                        onPlaylistLongPress = onPlaylistLongPress,
-                        onPlaylistSelectionToggle = onPlaylistSelectionToggle
-                    )
                 }
             }
 
@@ -281,7 +287,7 @@ fun PlaylistItems(
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
-                .padding(start = 12.dp, end = if (LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward)) 22.dp else 12.dp, bottom = 6.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                 .fillMaxSize()
                 .clip(
                     RoundedCornerShape(
@@ -340,6 +346,143 @@ fun PlaylistItems(
                 .align(Alignment.CenterEnd)
                 .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
             listState = listState,
+            dragLabelProvider = playlistFastScrollLabelProvider
+        )
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun PlaylistGridItems(
+    bottomBarHeight: Dp,
+    navController: NavController?,
+    playerViewModel: PlayerViewModel,
+    filteredPlaylists: List<Playlist>,
+    currentSortOption: SortOption? = null,
+    isSelectionMode: Boolean = false,
+    selectedPlaylistIds: Set<String> = emptySet(),
+    onPlaylistLongPress: (Playlist) -> Unit = {},
+    onPlaylistSelectionToggle: (Playlist) -> Unit = {}
+) {
+    val hasCurrentSong by remember(playerViewModel) {
+        playerViewModel.stablePlayerState
+            .map { it.currentSong != null && it.currentSong != Song.emptySong() }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val gridState = rememberLazyGridState()
+    val playlistFastScrollLabelProvider = remember(filteredPlaylists, currentSortOption) {
+        { index: Int ->
+            playlistFastScrollLabel(
+                playlist = filteredPlaylists.getOrNull(index),
+                sortOption = currentSortOption
+            )
+        }
+    }
+    var lastHandledPlaylistSortKey by remember { mutableStateOf(currentSortOption?.storageKey) }
+    var pendingPlaylistSortScrollReset by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentSortOption) {
+        val currentSortKey = currentSortOption?.storageKey ?: return@LaunchedEffect
+        if (currentSortKey == lastHandledPlaylistSortKey) return@LaunchedEffect
+        lastHandledPlaylistSortKey = currentSortKey
+        pendingPlaylistSortScrollReset = true
+        gridState.scrollToItem(0)
+    }
+
+    LaunchedEffect(filteredPlaylists, pendingPlaylistSortScrollReset) {
+        if (!pendingPlaylistSortScrollReset) return@LaunchedEffect
+        gridState.scrollToItem(0)
+        pendingPlaylistSortScrollReset = false
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = gridState,
+            modifier = Modifier
+                .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
+                .fillMaxSize()
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 12.dp,
+                        topEnd = 12.dp,
+                        bottomStart = PlayerSheetCollapsedCornerRadius,
+                        bottomEnd = PlayerSheetCollapsedCornerRadius
+                    )
+                ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+        ) {
+            gridItems(filteredPlaylists, key = { it.id }) { playlist ->
+                val isSelected = selectedPlaylistIds.contains(playlist.id)
+                val firstSongId = remember(playlist.songIds, playlist.coverImageUri) {
+                    if (playlist.coverImageUri.isNullOrBlank()) playlist.songIds.take(1) else emptyList()
+                }
+                val fallbackSongs by remember(firstSongId, playerViewModel) {
+                    if (firstSongId.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList())
+                    else playerViewModel.observeSongs(firstSongId)
+                }.collectAsStateWithLifecycle(initialValue = emptyList())
+                val artworkUri = playlist.coverImageUri?.takeIf { it.isNotBlank() }
+                    ?: fallbackSongs.firstOrNull()?.albumArtUriString
+                val sourceBadgeLabel = when (playlist.source.uppercase()) {
+                    "NETEASE" -> "网易云"
+                    "QQMUSIC" -> "QQ"
+                    else -> null
+                }
+
+                UniformMediaGridCard(
+                    title = playlist.name,
+                    subtitle = formatSongCount(playlist.songIds.size),
+                    artworkUri = artworkUri,
+                    themeStateHolder = playerViewModel.themeStateHolder,
+                    isSelected = isSelected,
+                    onClick = {
+                        if (isSelectionMode) {
+                            onPlaylistSelectionToggle(playlist)
+                        } else {
+                            navController?.navigateSafely(Screen.PlaylistDetail.createRoute(playlist.id))
+                        }
+                    },
+                    onLongClick = { onPlaylistLongPress(playlist) },
+                    topStartBadge = sourceBadgeLabel?.let { label ->
+                        {
+                            UniformMediaPlatformBadge(
+                                label = label,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            )
+                        }
+                    },
+                    topEndBadge = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .size(22.dp)
+                            )
+                        }
+                    } else null
+                )
+            }
+        }
+
+        val bottomPadding = if (hasCurrentSong) {
+            bottomBarHeight + MiniPlayerHeight + 16.dp
+        } else {
+            bottomBarHeight + 16.dp
+        }
+
+        ExpressiveScrollBar(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
+            gridState = gridState,
             dragLabelProvider = playlistFastScrollLabelProvider
         )
     }

@@ -306,7 +306,7 @@ fun AlbumDetailScreen(
                         contentPadding = PaddingValues(
                             top = minTopBarHeight + 8.dp,
                             start = 16.dp,
-                            end = if (showScrollBar) 24.dp else 16.dp,
+                            end = 16.dp,
                             bottom = fabBottomPadding + 80.dp // To account for FAB
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)

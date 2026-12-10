@@ -238,25 +238,11 @@ fun LibraryFavoritesTab(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            val songsPullToRefreshState = rememberPullToRefreshState()
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-                state = songsPullToRefreshState,
-                modifier = Modifier.fillMaxSize(),
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = songsPullToRefreshState,
-                        isRefreshing = isRefreshing,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(start = 12.dp, end = if (LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward)) 22.dp else 12.dp, bottom = 6.dp)
+                            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                             .clip(
                                 RoundedCornerShape(
                                     topStart = 26.dp,
@@ -317,7 +303,6 @@ fun LibraryFavoritesTab(
                         listState = listState,
                         dragLabelProvider = favoriteFastScrollLabelProvider
                     )
-                }
             }
         }
     }
@@ -342,7 +327,7 @@ fun LibrarySongsTabPaginated(
         paginatedSongs.loadState.refresh is LoadState.Loading && paginatedSongs.itemCount == 0 -> {
             LazyColumn(
                 modifier = Modifier
-                    .padding(start = 12.dp, end = if (LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward)) 22.dp else 12.dp, bottom = 6.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                     .clip(
                         RoundedCornerShape(
                             topStart = 26.dp,
@@ -419,27 +404,11 @@ fun LibrarySongsTabPaginated(
 
         else -> {
             Box(modifier = Modifier.fillMaxSize()) {
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = {
-                        onRefresh()
-                        paginatedSongs.refresh()
-                    },
-                    state = pullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = pullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val activeListState = if (paginatedSongs.itemCount > 0) listState else dummyListState
-                        LazyColumn(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val activeListState = if (paginatedSongs.itemCount > 0) listState else dummyListState
+                    LazyColumn(
                             modifier = Modifier
-                                .padding(start = 12.dp, end = if (LocalShowScrollbar.current && (activeListState.canScrollForward || activeListState.canScrollBackward)) 22.dp else 12.dp, bottom = 6.dp)
+                                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                                 .clip(
                                     RoundedCornerShape(
                                         topStart = 26.dp,
@@ -518,7 +487,6 @@ fun LibrarySongsTabPaginated(
                                 .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
                             listState = activeListState
                         )
-                    }
                 }
 
                 Box(

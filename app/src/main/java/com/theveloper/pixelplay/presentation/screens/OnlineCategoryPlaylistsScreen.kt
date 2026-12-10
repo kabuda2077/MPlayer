@@ -46,6 +46,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -53,6 +55,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -81,9 +86,10 @@ import com.theveloper.pixelplay.data.model.RemotePlaylistReference
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.ShimmerBox
 import com.theveloper.pixelplay.data.model.OnlineSongMapper
+import com.theveloper.pixelplay.presentation.components.ExpressiveScrollBar
 import com.theveloper.pixelplay.presentation.components.SmartImage
-import com.theveloper.pixelplay.presentation.components.SmartImageGridTargetSize
 import com.theveloper.pixelplay.presentation.components.SmartImageListTargetSize
+import com.theveloper.pixelplay.presentation.components.UniformMediaGridCard
 import com.theveloper.pixelplay.presentation.navigation.Screen
 import com.theveloper.pixelplay.presentation.navigation.navigateSafely
 import com.theveloper.pixelplay.presentation.online.ExploreCategoryTone
@@ -94,6 +100,7 @@ import com.theveloper.pixelplay.presentation.viewmodel.PlayerViewModel
 import com.theveloper.pixelplay.ui.theme.GoogleSansRounded
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OnlineCategoryPlaylistsScreen(
     navController: NavController,
@@ -165,21 +172,36 @@ fun OnlineCategoryPlaylistsScreen(
                 )
             }
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                state = gridState,
+            val pullToRefreshState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = { viewModel.refresh() },
+                state = pullToRefreshState,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(
-                    start = 14.dp,
-                    end = 14.dp,
-                    top = 6.dp,
-                    bottom = bottomContentPadding
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullToRefreshState,
+                        isRefreshing = uiState.isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
             ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    state = gridState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 6.dp,
+                        bottom = bottomContentPadding
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 item(span = { GridItemSpan(2) }, key = "category_header") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         val bannerShape = remember { AbsoluteSmoothCornerShape(22.dp, 60) }
@@ -387,6 +409,7 @@ fun OnlineCategoryPlaylistsScreen(
                         ) { playlist ->
                             CategoryPlaylistCard(
                                 playlist = playlist,
+                                themeStateHolder = playerViewModel.themeStateHolder,
                                 modifier = Modifier.graphicsLayer {
                                     alpha = if (uiState.isLoading) 0.65f else 1f
                                 },
@@ -420,6 +443,15 @@ fun OnlineCategoryPlaylistsScreen(
                             }
                         }
                     }
+                }
+                }
+
+                ExpressiveScrollBar(
+                    gridState = gridState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(top = 12.dp, bottom = bottomContentPadding, end = 4.dp)
+                )
                 }
             }
         }
@@ -518,85 +550,22 @@ private fun CategoryPlatformSegmentedControl(
 @Composable
 private fun CategoryPlaylistCard(
     playlist: RemotePlaylistReference,
+    themeStateHolder: com.theveloper.pixelplay.presentation.viewmodel.ThemeStateHolder,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardShape = remember { AbsoluteSmoothCornerShape(20.dp, 60) }
+    val subtitle = playlist.subtitle?.takeIf { it.isNotBlank() }
+        ?: if (playlist.songCount > 0) "${playlist.songCount} 首歌曲" else "精选歌单"
 
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .clickable(onClick = onClick),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(cardShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            ) {
-                val resolvedArtwork = remember(playlist.artworkUri) {
-                    OnlineSongMapper.normalizeArtworkUrl(playlist.artworkUri)
-                }
-                if (!resolvedArtwork.isNullOrBlank()) {
-                    SmartImage(
-                        model = resolvedArtwork,
-                        contentDescription = playlist.title,
-                        contentScale = ContentScale.Crop,
-                        targetSize = SmartImageGridTargetSize,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(66.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = playlist.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = GoogleSansRounded,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!playlist.subtitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = playlist.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
+    UniformMediaGridCard(
+        title = playlist.title,
+        subtitle = subtitle,
+        artworkUri = playlist.artworkUri,
+        themeStateHolder = themeStateHolder,
+        onClick = onClick,
+        modifier = modifier,
+        topStartBadge = null
+    )
 }
 
 @Composable
@@ -611,13 +580,13 @@ private fun CategoryPlaylistCardSkeleton() {
         ShimmerBox(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(4f / 3f)
                 .clip(cardShape)
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
+                .height(68.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {

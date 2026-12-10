@@ -276,7 +276,7 @@ fun LibrarySongsTab(
             // Initial loading - show skeleton placeholders
             LazyColumn(
                 modifier = Modifier
-                    .padding(start = 12.dp, end = 24.dp, bottom = 6.dp)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                     .clip(
                         RoundedCornerShape(
                             topStart = 26.dp,
@@ -311,24 +311,10 @@ fun LibrarySongsTab(
         else -> {
             // Songs loaded
             Box(modifier = Modifier.fillMaxSize()) {
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = onRefresh,
-                    state = pullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = pullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val activeListState = if (songs.itemCount > 0) listState else dummyListState
-                        LazyColumn(
+                val activeListState = if (songs.itemCount > 0) listState else dummyListState
+                LazyColumn(
                             modifier = Modifier
-                                .padding(start = 12.dp, end = if (LocalShowScrollbar.current && (activeListState.canScrollForward || activeListState.canScrollBackward)) 22.dp else 12.dp, bottom = 6.dp)
+                                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                                 .clip(
                                     RoundedCornerShape(
                                         topStart = 26.dp,
@@ -408,8 +394,6 @@ fun LibrarySongsTab(
                             listState = activeListState,
                             dragLabelProvider = songFastScrollLabelProvider
                         )
-                    }
-                }
             }
         }
     }

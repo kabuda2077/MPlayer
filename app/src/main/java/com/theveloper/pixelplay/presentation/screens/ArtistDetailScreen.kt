@@ -304,7 +304,7 @@ fun ArtistDetailScreen(
                         contentPadding = PaddingValues(
                             top = minTopBarHeight + 8.dp,
                             start = 16.dp,
-                            end = if (showScrollBar) 24.dp else 16.dp,
+                            end = 16.dp,
                             bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
                         )
                     ) {
@@ -405,6 +405,15 @@ fun ArtistDetailScreen(
                         )
                     }
 
+                    val canEditArtistImage = remember(songs) {
+                        songs.any { song ->
+                            val uri = song.contentUriString
+                            !uri.startsWith("netease://") &&
+                                !uri.startsWith("qqmusic://") &&
+                                !uri.startsWith("kugou://")
+                        }
+                    }
+
                     if (UseSharedCollapsibleTopBarProbe) {
                         SharedArtistTopBarProbe(
                             artist = artist,
@@ -414,6 +423,7 @@ fun ArtistDetailScreen(
                             headerHeight = currentTopBarHeightDp,
                             headerImageRequestSize = headerImageRequestSize,
                             hasCustomImage = !artist.customImageUri.isNullOrBlank(),
+                            canEditImage = canEditArtistImage,
                             onBackPressed = { navController.popBackStack() },
                             onPlayClick = {
                                 if (songs.isNotEmpty()) {
@@ -432,6 +442,7 @@ fun ArtistDetailScreen(
                             artist = artist,
                             effectiveImageUrl = uiState.effectiveImageUrl,
                             hasCustomImage = !artist.customImageUri.isNullOrBlank(),
+                            canEditImage = canEditArtistImage,
                             songsCount = songs.size,
                             collapseFraction = collapseFraction,
                             headerHeight = currentTopBarHeightDp,
@@ -732,6 +743,7 @@ private fun SharedArtistTopBarProbe(
     headerHeight: Dp,
     headerImageRequestSize: Size,
     hasCustomImage: Boolean,
+    canEditImage: Boolean = true,
     onBackPressed: () -> Unit,
     onPlayClick: () -> Unit,
     onChangeImage: () -> Unit,
@@ -837,46 +849,48 @@ private fun SharedArtistTopBarProbe(
             fadeSubtitleOnCollapse = false,
             syncStatusBarWithContainer = false,
             actions = {
-                Box(
-                    modifier = Modifier.padding(end = 12.dp, top = 4.dp)
-                ) {
-                    FilledIconButton(
-                        onClick = { showImageMenu = true },
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        )
+                if (canEditImage) {
+                    Box(
+                        modifier = Modifier.padding(end = 12.dp, top = 4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = stringResource(R.string.artist_cd_edit_image)
-                        )
-                    }
+                        FilledIconButton(
+                            onClick = { showImageMenu = true },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.artist_cd_edit_image)
+                            )
+                        }
 
-                    DropdownMenu(
-                        expanded = showImageMenu,
-                        onDismissRequest = { showImageMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.artist_action_change_photo)) },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.AddAPhoto, contentDescription = null)
-                            },
-                            onClick = {
-                                showImageMenu = false
-                                onChangeImage()
-                            }
-                        )
-                        if (hasCustomImage) {
+                        DropdownMenu(
+                            expanded = showImageMenu,
+                            onDismissRequest = { showImageMenu = false }
+                        ) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.artist_action_reset_to_default)) },
+                                text = { Text(stringResource(R.string.artist_action_change_photo)) },
                                 leadingIcon = {
-                                    Icon(Icons.Rounded.Delete, contentDescription = null)
+                                    Icon(Icons.Rounded.AddAPhoto, contentDescription = null)
                                 },
                                 onClick = {
                                     showImageMenu = false
-                                    onClearCustomImage()
+                                    onChangeImage()
                                 }
                             )
+                            if (hasCustomImage) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.artist_action_reset_to_default)) },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Delete, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showImageMenu = false
+                                        onClearCustomImage()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -907,6 +921,7 @@ private fun CustomCollapsingTopBar(
     artist: Artist,
     effectiveImageUrl: String?,
     hasCustomImage: Boolean,
+    canEditImage: Boolean = true,
     songsCount: Int,
     collapseFraction: Float, // 0.0 = expandido, 1.0 = colapsado
     headerHeight: Dp,
@@ -1022,8 +1037,8 @@ private fun CustomCollapsingTopBar(
                     Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
                 }
 
-                // Image edit button (visible only when header is mostly expanded)
-                if (collapseFraction < 0.5f) {
+                // Image edit button (visible only when header is mostly expanded and artist has local tracks)
+                if (canEditImage && collapseFraction < 0.5f) {
                     var showImageMenu by remember { mutableStateOf(false) }
                     Box(
                         modifier = Modifier

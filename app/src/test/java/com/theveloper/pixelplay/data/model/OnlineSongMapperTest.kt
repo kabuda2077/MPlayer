@@ -67,12 +67,12 @@ class OnlineSongMapperTest {
     }
 
     @Test
-    fun normalizeAndUpgradeArtworkUrl_upgradesNeteaseImageView140Thumbnail() {
-        val raw = "http://p1.music.126.net/abc/123.jpg?imageView=1&thumbnail=800y800&enlarge=1%7CimageView=1&thumbnail=140y140&"
+    fun normalizeAndUpgradeArtworkUrl_stripsNeteaseImageViewWatermarkAndUpgradesSize() {
+        val raw = "http://p1.music.126.net/abc/123.jpg?imageView=1&thumbnail=800y800&enlarge=1%7CimageView=1&watermark&type=1&image=foo%7CimageView=1&thumbnail=140y140&"
         assertThat(OnlineSongMapper.normalizeArtworkUrl(raw))
-            .isEqualTo("https://p1.music.126.net/abc/123.jpg?imageView=1&thumbnail=800y800&enlarge=1%7CimageView=1&thumbnail=500y500&")
+            .isEqualTo("https://p1.music.126.net/abc/123.jpg?param=500y500")
         assertThat(OnlineSongMapper.upgradeArtworkUrlForHero(raw))
-            .isEqualTo("https://p1.music.126.net/abc/123.jpg?imageView=1&thumbnail=800y800&enlarge=1%7CimageView=1&thumbnail=800y800&")
+            .isEqualTo("https://p1.music.126.net/abc/123.jpg?param=800y800")
     }
 
     @Test

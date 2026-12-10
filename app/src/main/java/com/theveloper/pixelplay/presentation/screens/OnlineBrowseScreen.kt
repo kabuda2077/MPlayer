@@ -1,6 +1,7 @@
 package com.theveloper.pixelplay.presentation.screens
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -74,9 +76,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -104,13 +108,19 @@ import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.presentation.components.SmartImage
 import com.theveloper.pixelplay.presentation.components.SmartImageGridTargetSize
 import com.theveloper.pixelplay.presentation.components.SmartImageHeroTargetSize
+import com.theveloper.pixelplay.presentation.components.UniformMediaGridCard
 import com.theveloper.pixelplay.presentation.components.resolveMainScreenBottomGradientHeight
 import com.theveloper.pixelplay.presentation.navigation.Screen
 import com.theveloper.pixelplay.presentation.navigation.navigateSafely
 import com.theveloper.pixelplay.presentation.online.OnlineBrowseViewModel
+import com.theveloper.pixelplay.presentation.viewmodel.ColorSchemePair
 import com.theveloper.pixelplay.presentation.viewmodel.PlayerViewModel
+import com.theveloper.pixelplay.presentation.viewmodel.ThemeStateHolder
 import com.theveloper.pixelplay.ui.theme.GoogleSansRounded
 import com.theveloper.pixelplay.ui.theme.LocalPixelPlayDarkTheme
+import java.util.Calendar
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -501,6 +511,7 @@ private fun RecommendationPageContent(
                         DailyRecommendationPager(
                             tiles = dailyTiles,
                             loadingPlayTileKey = loadingPlayTileKey,
+                            themeStateHolder = playerViewModel.themeStateHolder,
                             onClick = { tile ->
                                 if (tile is PendingDailyTile) onRetry()
                                 else navigateToRecommendationTile(navController, tile)
@@ -542,6 +553,7 @@ private fun RecommendationPageContent(
                             row.forEach { entry ->
                                 RecommendationTileCard(
                                     tile = entry,
+                                    themeStateHolder = playerViewModel.themeStateHolder,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     navigateToRecommendationTile(navController, entry)
@@ -728,10 +740,39 @@ private fun OnlineActionBar(
     }
 }
 
+private val EmptyDailyHeroColorSchemeFlow = MutableStateFlow<ColorSchemePair?>(null).asStateFlow()
+
+private data class DailyHeroDateParts(
+    val monthText: String,
+    val dayText: String,
+    val weekdayShort: String
+)
+
+private fun currentDailyHeroDateParts(): DailyHeroDateParts {
+    val cal = Calendar.getInstance()
+    val month = cal.get(Calendar.MONTH) + 1
+    val day = cal.get(Calendar.DAY_OF_MONTH)
+    val weekday = when (cal.get(Calendar.DAY_OF_WEEK)) {
+        Calendar.MONDAY -> "MON"
+        Calendar.TUESDAY -> "TUE"
+        Calendar.WEDNESDAY -> "WED"
+        Calendar.THURSDAY -> "THU"
+        Calendar.FRIDAY -> "FRI"
+        Calendar.SATURDAY -> "SAT"
+        else -> "SUN"
+    }
+    return DailyHeroDateParts(
+        monthText = month.toString().padStart(2, '0'),
+        dayText = day.toString().padStart(2, '0'),
+        weekdayShort = weekday
+    )
+}
+
 @Composable
 private fun DailyRecommendationPager(
     tiles: List<RecommendationTile>,
     loadingPlayTileKey: String?,
+    themeStateHolder: ThemeStateHolder,
     onClick: (RecommendationTile) -> Unit,
     onPlayClick: (RecommendationTile) -> Unit
 ) {
@@ -760,6 +801,7 @@ private fun DailyRecommendationPager(
             DailyHeroCard(
                 tile = tile,
                 isLoadingPlay = tile.key == loadingPlayTileKey,
+                themeStateHolder = themeStateHolder,
                 onClick = { onClick(tile) },
                 onPlayClick = { onPlayClick(tile) }
             )
@@ -823,6 +865,7 @@ private fun DailyRecommendationPager(
 private fun DailyHeroCard(
     tile: RecommendationTile,
     isLoadingPlay: Boolean,
+    themeStateHolder: ThemeStateHolder,
     onClick: () -> Unit,
     onPlayClick: () -> Unit
 ) {
@@ -844,105 +887,208 @@ private fun DailyHeroCard(
         is PendingDailyTile -> if (tile.platform == OnlineBrowsePlatform.QQ) "每日30首" else "每日推荐"
     }
 
-    val eyebrow = when (platform) {
-        OnlineBrowsePlatform.QQ -> "DAILY 30 · QQ 音乐"
-        OnlineBrowsePlatform.NETEASE -> "DAILY MIX · 网易云音乐"
+    val heroArtwork = remember(artworkUri) {
+        OnlineSongMapper.upgradeArtworkUrlForHero(artworkUri)
     }
 
-    val heroShape = remember {
-        AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 20.dp,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusTR = 20.dp,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusBL = 20.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBR = 20.dp,
-            smoothnessAsPercentBR = 60
+    val colorSchemeFlow = remember(heroArtwork, themeStateHolder) {
+        if (!heroArtwork.isNullOrBlank()) {
+            themeStateHolder.getAlbumColorSchemeFlow(heroArtwork)
+        } else {
+            EmptyDailyHeroColorSchemeFlow
+        }
+    }
+    val albumColorSchemePair by colorSchemeFlow.collectAsStateWithLifecycle()
+    val systemIsDark = LocalPixelPlayDarkTheme.current
+    val currentMaterialColorScheme = MaterialTheme.colorScheme
+
+    val extractedScheme = remember(albumColorSchemePair, systemIsDark) {
+        albumColorSchemePair?.let { pair ->
+            if (systemIsDark) pair.dark else pair.light
+        }
+    }
+
+    val animatedContainerColor by animateColorAsState(
+        targetValue = extractedScheme?.primaryContainer ?: currentMaterialColorScheme.surfaceContainerHigh,
+        animationSpec = tween(durationMillis = 260),
+        label = "dailyHeroContainerColor"
+    )
+    val animatedOnContainerColor by animateColorAsState(
+        targetValue = extractedScheme?.onPrimaryContainer ?: currentMaterialColorScheme.onSurface,
+        animationSpec = tween(durationMillis = 260),
+        label = "dailyHeroOnContainerColor"
+    )
+    val animatedPlayBg by animateColorAsState(
+        targetValue = extractedScheme?.primary ?: currentMaterialColorScheme.primary,
+        animationSpec = tween(durationMillis = 260),
+        label = "dailyHeroPlayBg"
+    )
+    val animatedPlayFg by animateColorAsState(
+        targetValue = extractedScheme?.onPrimary ?: currentMaterialColorScheme.onPrimary,
+        animationSpec = tween(durationMillis = 260),
+        label = "dailyHeroPlayFg"
+    )
+
+    val gradientBrush = remember(animatedContainerColor) {
+        Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0.00f to animatedContainerColor,
+                0.35f to animatedContainerColor,
+                0.47f to animatedContainerColor.copy(alpha = 0.91f),
+                0.60f to animatedContainerColor.copy(alpha = 0.62f),
+                0.76f to animatedContainerColor.copy(alpha = 0.22f),
+                0.94f to animatedContainerColor.copy(alpha = 0.00f)
+            )
         )
     }
+
+    val todayDate = remember { currentDailyHeroDateParts() }
+    val heroShape = remember { AbsoluteSmoothCornerShape(20.dp, 60) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(160.dp)
+            .height(164.dp)
+            .clip(heroShape)
             .clickable(onClick = onClick),
         shape = heroShape,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = animatedContainerColor
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            val heroArtwork = remember(artworkUri) {
-                OnlineSongMapper.upgradeArtworkUrlForHero(artworkUri)
-            }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(animatedContainerColor)
+        ) {
             if (!heroArtwork.isNullOrBlank()) {
                 SmartImage(
                     model = heroArtwork,
                     contentDescription = null,
                     targetSize = SmartImageHeroTargetSize,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.64f),
                     contentScale = ContentScale.Crop
                 )
             }
 
-            val surfaceContainer = MaterialTheme.colorScheme.surfaceContainerHigh
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0.0f to surfaceContainer.copy(alpha = 0.95f),
-                                0.52f to surfaceContainer.copy(alpha = 0.88f),
-                                0.82f to surfaceContainer.copy(alpha = 0.45f),
-                                1.0f to Color.Transparent
-                            )
-                        )
-                    )
+                    .background(gradientBrush)
             )
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 16.dp, top = 16.dp, end = 20.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth(0.68f)
+                    .padding(start = 14.dp, top = 12.dp, end = 12.dp),
+                horizontalAlignment = Alignment.Start
             ) {
+                val tightLineHeightStyle = remember {
+                    LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.Both
+                    )
+                }
+                val noFontPaddingStyle = remember { PlatformTextStyle(includeFontPadding = false) }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .background(animatedOnContainerColor.copy(alpha = 0.12f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = eyebrow,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 1.sp,
-                            fontFamily = GoogleSansRounded,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = MaterialTheme.colorScheme.primary
+                        text = platform.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = animatedOnContainerColor.copy(alpha = 0.88f),
+                        maxLines = 1
                     )
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 26.sp,
+                        lineHeight = 26.sp,
                         fontFamily = GoogleSansRounded,
-                        fontWeight = FontWeight.Black
+                        fontWeight = FontWeight.Black,
+                        platformStyle = noFontPaddingStyle,
+                        lineHeightStyle = tightLineHeightStyle
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = animatedOnContainerColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Text(
-                    text = "专属个性化推荐 · 每日随心听",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+                val dateColor = animatedOnContainerColor.copy(alpha = 0.56f)
+                Row(
+                    modifier = Modifier.offset(x = 1.dp, y = (-3).dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = todayDate.monthText,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            lineHeight = 18.sp,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = noFontPaddingStyle,
+                            lineHeightStyle = tightLineHeightStyle
+                        ),
+                        color = dateColor,
+                        modifier = Modifier.alignByBaseline()
+                    )
+                    Text(
+                        text = "/",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 12.sp,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            platformStyle = noFontPaddingStyle,
+                            lineHeightStyle = tightLineHeightStyle
+                        ),
+                        color = animatedOnContainerColor.copy(alpha = 0.42f),
+                        modifier = Modifier
+                            .alignByBaseline()
+                            .padding(horizontal = 3.dp)
+                    )
+                    Text(
+                        text = todayDate.dayText,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 18.sp,
+                            lineHeight = 18.sp,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = noFontPaddingStyle,
+                            lineHeightStyle = tightLineHeightStyle
+                        ),
+                        color = dateColor,
+                        modifier = Modifier.alignByBaseline()
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = todayDate.weekdayShort,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            letterSpacing = 0.8.sp,
+                            fontFamily = GoogleSansRounded,
+                            fontWeight = FontWeight.Bold,
+                            platformStyle = noFontPaddingStyle,
+                            lineHeightStyle = tightLineHeightStyle
+                        ),
+                        color = dateColor,
+                        modifier = Modifier.alignByBaseline()
+                    )
+                }
             }
 
             if (tile !is PendingDailyTile) {
@@ -951,25 +1097,25 @@ private fun DailyHeroCard(
                     enabled = !isLoadingPlay,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 18.dp, bottom = 16.dp)
-                        .size(46.dp),
+                        .padding(end = 16.dp, bottom = 16.dp)
+                        .size(44.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        containerColor = animatedPlayBg,
+                        contentColor = animatedPlayFg
                     ),
                     shape = CircleShape
                 ) {
                     if (isLoadingPlay) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                            color = animatedPlayFg,
                             strokeWidth = 2.5.dp
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = "立即播放",
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(25.dp)
                         )
                     }
                 }
@@ -977,7 +1123,7 @@ private fun DailyHeroCard(
                 Text(
                     text = "加载失败，点击重试",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    color = currentMaterialColorScheme.error,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(16.dp)
@@ -1026,6 +1172,7 @@ private fun navigateToRecommendationTile(
 @Composable
 private fun RecommendationTileCard(
     tile: RecommendationTile,
+    themeStateHolder: com.theveloper.pixelplay.presentation.viewmodel.ThemeStateHolder,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1053,101 +1200,22 @@ private fun RecommendationTileCard(
         is PendingDailyTile -> ""
     }
 
-    val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
-    val cardShape = RoundedCornerShape(20.dp)
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .clickable(onClick = onClick),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .background(color = cardColor, shape = cardShape)
-                .fillMaxWidth()
-        ) {
-            Box(
+    UniformMediaGridCard(
+        title = title,
+        subtitle = songCountText,
+        artworkUri = artworkUri,
+        themeStateHolder = themeStateHolder,
+        onClick = onClick,
+        modifier = modifier,
+        topStartBadge = {
+            PlatformBadge(
+                platform = platform,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 2f)
-            ) {
-                val cardArtwork = remember(artworkUri) {
-                    OnlineSongMapper.normalizeArtworkUrl(artworkUri)
-                }
-                if (!cardArtwork.isNullOrBlank()) {
-                    SmartImage(
-                        model = cardArtwork,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        targetSize = SmartImageGridTargetSize,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-                }
-
-                // Vertical gradient overlay at bottom of image to blend with cardColor
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, cardColor)
-                            )
-                        )
-                )
-
-                // Platform tag at top-start
-                PlatformBadge(
-                    platform = platform,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = songCountText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+            )
         }
-    }
+    )
 }
 
 @Composable

@@ -95,6 +95,7 @@ import com.theveloper.pixelplay.data.model.OnlineSearchResultItem
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.data.model.TransientOnlineSong
 import com.theveloper.pixelplay.presentation.components.LibraryHeaderScaffold
+import com.theveloper.pixelplay.presentation.components.ExpressiveScrollBar
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.OnlineSongActionsSheet
 import com.theveloper.pixelplay.presentation.components.PlaylistBottomSheet
@@ -366,17 +367,20 @@ fun SearchScreen(
                     ?: "Online Search"
             }
 
-            LazyColumn(
-                state = searchListState,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(
-                    top = 0.dp,
-                    bottom = MiniPlayerHeight + paddingValues.calculateBottomPadding() + 96.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
+                    .weight(1f)
             ) {
+                LazyColumn(
+                    state = searchListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 0.dp,
+                        bottom = MiniPlayerHeight + paddingValues.calculateBottomPadding() + 96.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
                 if (searchQuery.isBlank()) {
                     item(key = "search_start_content") {
                         SearchStartContent(
@@ -498,6 +502,20 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
+                }
+
+                if (searchQuery.isNotBlank()) {
+                    ExpressiveScrollBar(
+                        listState = searchListState,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(
+                                top = 8.dp,
+                                bottom = MiniPlayerHeight + paddingValues.calculateBottomPadding() + 24.dp,
+                                end = 4.dp
+                            )
+                    )
                 }
             }
         }

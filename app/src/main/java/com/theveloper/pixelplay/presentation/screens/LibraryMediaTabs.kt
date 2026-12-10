@@ -309,26 +309,12 @@ fun LibraryAlbumsTab(
 
         else -> {
             Box(modifier = Modifier.fillMaxSize()) {
-                val albumsPullToRefreshState = rememberPullToRefreshState()
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = onRefresh,
-                    state = albumsPullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = albumsPullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (isListView) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (isListView) {
                             val activeListState = if (albums.itemCount > 0) listState else dummyListState
                             LazyColumn(
                                 modifier = Modifier
-                                    .padding(start = 14.dp, end = if (reserveScrollbarSpace) 24.dp else 14.dp, bottom = 6.dp)
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
                                     .clip(
                                         RoundedCornerShape(
                                             topStart = 16.dp,
@@ -396,7 +382,7 @@ fun LibraryAlbumsTab(
                             val activeGridState = if (albums.itemCount > 0) gridState else dummyGridState
                             LazyVerticalGrid(
                                 modifier = Modifier
-                                    .padding(start = 14.dp, end = if (reserveScrollbarSpace) 24.dp else 14.dp, bottom = 6.dp)
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
                                     .clip(
                                         RoundedCornerShape(
                                             topStart = 16.dp,
@@ -464,7 +450,6 @@ fun LibraryAlbumsTab(
                                 dragLabelProvider = albumFastScrollLabelProvider
                             )
                         }
-                    }
                 }
             }
         }
@@ -594,25 +579,11 @@ fun LibraryArtistsTab(
             Box(
                 modifier = Modifier.fillMaxSize()
             ) {
-                val artistsPullToRefreshState = rememberPullToRefreshState()
-                PullToRefreshBox(
-                    isRefreshing = isRefreshing,
-                    onRefresh = onRefresh,
-                    state = artistsPullToRefreshState,
-                    modifier = Modifier.fillMaxSize(),
-                    indicator = {
-                        PullToRefreshDefaults.LoadingIndicator(
-                            state = artistsPullToRefreshState,
-                            isRefreshing = isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
-                    }
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val activeListState = if (artists.itemCount > 0) listState else dummyListState
-                        LazyColumn(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val activeListState = if (artists.itemCount > 0) listState else dummyListState
+                    LazyColumn(
                             modifier = Modifier
-                                .padding(start = 12.dp, end = if (reserveScrollbarSpace) 22.dp else 12.dp, bottom = 6.dp)
+                                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
                                 .clip(
                                     RoundedCornerShape(
                                         topStart = 26.dp,
@@ -658,7 +629,6 @@ fun LibraryArtistsTab(
                             listState = activeListState,
                             dragLabelProvider = artistFastScrollLabelProvider
                         )
-                    }
                 }
             }
         }
@@ -675,6 +645,7 @@ fun LibraryPlaylistsTab(
     bottomBarHeight: Dp,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
+    isGridView: Boolean = true,
     isSelectionMode: Boolean = false,
     selectedPlaylistIds: Set<String> = emptySet(),
     onPlaylistLongPress: (com.theveloper.pixelplay.data.model.Playlist) -> Unit = {},
@@ -690,6 +661,7 @@ fun LibraryPlaylistsTab(
         bottomBarHeight = bottomBarHeight,
         navController = navController,
         playerViewModel = playerViewModel,
+        isGridView = isGridView,
         isSelectionMode = isSelectionMode,
         selectedPlaylistIds = selectedPlaylistIds,
         onPlaylistLongPress = onPlaylistLongPress,

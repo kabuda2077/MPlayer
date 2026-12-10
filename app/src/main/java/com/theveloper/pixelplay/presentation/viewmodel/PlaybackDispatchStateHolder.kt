@@ -163,41 +163,117 @@ class PlaybackDispatchStateHolder @Inject constructor(
         sortedIdsProvider: suspend () -> List<Long>
     ) {
         cancelPendingDirectPlayback()
-        playbackRequestCoordinator.launchLatest(cb.scope, PlaybackRequestLane.FULL_QUEUE) {
-            try {
-                val sortedIds = sortedIdsProvider()
-                ensureCurrent()
 
-                val fullQueue = resolvePlaybackQueueFromSortedIds(sortedIds)
-                ensureCurrent()
-
-                if (isVoluntaryPlay) cb.incrementSongScore(song)
-                internalPlaySongs(
-                    songsToPlay = fullQueue.ifEmpty { listOf(song) },
-                    startSong = song,
-                    queueName = queueName,
-                    requestToken = this
+        // Fast path: reuse active library/favorites queue with 0ms seek instead of rebuilding thousands of rows.
+        val uiState = cb.getUiState()
+        val controller = cb.getController()
+        if (
+            uiState.currentQueueSourceName == queueName &&
+            controller != null &&
+            controller.isConnected &&
+            !dualPlayerEngine.isTransitionRunning()
+        ) {
+            val songIndexInQueue = uiState.currentPlaybackQueue.indexOfFirst { it.id == song.id }
+            if (songIndexInQueue != -1) {
+                val reusableTargetIndex = controller.resolveReusablePlaybackTargetIndex(
+                    songIndexInQueue = songIndexInQueue,
+                    songId = song.id,
+                    isExplicitQueueTarget = false
                 )
-                cb.resetPredictiveBackState()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (!isCurrent) {
-                    return@launchLatest
+                if (reusableTargetIndex != null) {
+                    cancelPendingFullQueuePlayback()
+                    playLoadedControllerItem(controller, reusableTargetIndex)
+                    if (isVoluntaryPlay) cb.incrementSongScore(song)
+                    cb.resetPredictiveBackState()
+                    return
                 }
+            }
+        }
 
-                Timber.e(error, failureMessage, song.id)
-                val fallbackQueue = libraryStateHolder.allSongs.value.takeIf { songs ->
-                    songs.isNotEmpty() && songs.any { it.id == song.id }
-                } ?: listOf(song)
-                if (isVoluntaryPlay) cb.incrementSongScore(song)
-                internalPlaySongs(
-                    songsToPlay = fallbackQueue,
-                    startSong = song,
-                    queueName = queueName,
-                    requestToken = this
+        playbackRequestCoordinator.launchLatest(cb.scope, PlaybackRequestLane.FULL_QUEUE) {
+            // Instant play: show player sheet and start resolving/playing the tapped song at 0ms,
+            // then hydrate and attach the full sorted library queue asynchronously in the background.
+            if (isVoluntaryPlay) cb.incrementSongScore(song)
+            beginPreparingSong(song)
+            cb.updateUiState {
+                it.copy(
+                    currentPlaybackQueue = listOf(song).toPlaybackQueue(),
+                    currentQueueSourceName = queueName
                 )
-                cb.resetPredictiveBackState()
+            }
+            cb.showSheet()
+            cb.resetPredictiveBackState()
+
+            val startMediaItem = buildResolvedPlaybackMediaItem(
+                song = song,
+                playbackRequestId = requestId,
+                playlistId = null
+            ) ?: return@launchLatest
+            ensureCurrent()
+
+            val startPlayAndHydrateQueue: () -> Unit = {
+                dualPlayerEngine.cancelNext()
+                val enginePlayer = dualPlayerEngine.masterPlayer
+                playbackRequestCoordinator.replaceCurrentAndPlay(enginePlayer, startMediaItem)
+                cb.updateUiState { it.copy(isLoadingInitialSongs = false) }
+
+                playbackRequestCoordinator.launchChild(cb.scope, this@launchLatest) {
+                    try {
+                        val sortedIds = sortedIdsProvider()
+                        ensureCurrent()
+
+                        val resolvedQueue = resolvePlaybackQueueFromSortedIds(sortedIds)
+                            .ifEmpty { listOf(song) }
+                        ensureCurrent()
+
+                        val fullQueue = if (resolvedQueue.any { it.id == song.id }) {
+                            resolvedQueue
+                        } else {
+                            listOf(song) + resolvedQueue
+                        }
+                        if (fullQueue.size <= 1) return@launchChild
+
+                        queueStateHolder.setOriginalQueueOrder(fullQueue)
+                        queueStateHolder.saveOriginalQueueState(fullQueue, queueName)
+
+                        val uiQueue = withContext(Dispatchers.Default) { fullQueue.toPlaybackQueue() }
+                        ensureCurrent()
+                        cb.updateUiState {
+                            it.copy(
+                                currentPlaybackQueue = uiQueue,
+                                currentQueueSourceName = queueName
+                            )
+                        }
+
+                        val preparedSegments = preparePlaybackQueueSegments(
+                            songsToPlay = fullQueue,
+                            startSongId = song.id,
+                            playlistId = null,
+                            playbackRequestId = requestId
+                        ) ?: return@launchChild
+                        withContext(Dispatchers.Main.immediate) {
+                            attachPreparedQueueSegmentsIfCurrent(
+                                player = dualPlayerEngine.masterPlayer,
+                                startSongId = song.id,
+                                preparedSegments = preparedSegments,
+                                requestToken = this@launchChild
+                            )
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (isCurrent) {
+                            Timber.e(error, failureMessage, song.id)
+                        }
+                    }
+                }
+            }
+
+            if (cb.getController() == null) {
+                Timber.w("MediaController not available. Queuing library playback action.")
+                playbackRequestCoordinator.deferUntilPlayerReady(this, startPlayAndHydrateQueue)
+            } else {
+                startPlayAndHydrateQueue()
             }
         }
     }
@@ -642,9 +718,14 @@ class PlaybackDispatchStateHolder @Inject constructor(
         }
 
         beginPreparingSong(effectiveStartSong)
+        val playbackQueue = if (songsToPlay.size > 100) {
+            withContext(Dispatchers.Default) { songsToPlay.toPlaybackQueue() }
+        } else {
+            songsToPlay.toPlaybackQueue()
+        }
         cb.updateUiState {
             it.copy(
-                currentPlaybackQueue = songsToPlay.toPlaybackQueue(),
+                currentPlaybackQueue = playbackQueue,
                 currentQueueSourceName = queueName
             )
         }

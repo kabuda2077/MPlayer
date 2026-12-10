@@ -7,6 +7,7 @@ import com.theveloper.pixelplay.data.model.RemotePlaylistReference
 import com.theveloper.pixelplay.data.network.netease.NeteaseApiService
 import com.theveloper.pixelplay.data.network.qqmusic.QqMusicApiService
 import com.theveloper.pixelplay.data.recommendation.ExploreCategoryArtworkRepository
+import com.theveloper.pixelplay.data.recommendation.OnlineCategoryCache
 import com.theveloper.pixelplay.data.recommendation.RecommendationJson
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -69,7 +70,7 @@ class OnlineCategoryViewModelTest {
                 "subtitle" to "热歌与流行金曲"
             )
         )
-        val viewModel = OnlineCategoryViewModel(savedState, neteaseApi, qqApi, artworkRepo)
+        val viewModel = OnlineCategoryViewModel(savedState, neteaseApi, qqApi, artworkRepo, OnlineCategoryCache())
         viewModel.switchPlatform(OnlineBrowsePlatform.QQ)
 
         val qqState = withTimeout(5_000) {
@@ -105,7 +106,7 @@ class OnlineCategoryViewModelTest {
                 "title" to "华语流行"
             )
         )
-        val viewModel = OnlineCategoryViewModel(savedState, neteaseApi, qqApi, artworkRepo)
+        val viewModel = OnlineCategoryViewModel(savedState, neteaseApi, qqApi, artworkRepo, OnlineCategoryCache())
         val firstState = withTimeout(5_000) {
             viewModel.uiState.first { !it.isLoading }
         }
@@ -121,5 +122,42 @@ class OnlineCategoryViewModelTest {
         assertThat(loadedMoreState.playlists.last().title).isEqualTo("Mix 31")
         assertThat(loadedMoreState.canLoadMore).isFalse()
         coVerify(exactly = 1) { neteaseApi.getTopPlaylists("华语", 30, 30) }
+    }
+
+    @Test
+    fun reopenCategory_usesSharedCacheAndRefreshFetchesFresh(): Unit = runBlocking {
+        val sharedCache = OnlineCategoryCache()
+        every { neteaseApi.getTopPlaylists("华语", 30, 0) } returnsMany listOf("first_load", "refreshed_load")
+        every { RecommendationJson.parseNeteasePlaylists("first_load") } returns listOf(
+            RemotePlaylistReference(OnlineBrowsePlatform.NETEASE, "1", "Initial Mix")
+        )
+        every { RecommendationJson.parseNeteasePlaylists("refreshed_load") } returns listOf(
+            RemotePlaylistReference(OnlineBrowsePlatform.NETEASE, "2", "Fresh Mix")
+        )
+
+        val savedState = SavedStateHandle(
+            mapOf(
+                "platform" to OnlineBrowsePlatform.NETEASE.name,
+                "categoryKey" to "华语流行",
+                "title" to "华语流行"
+            )
+        )
+
+        val firstVm = OnlineCategoryViewModel(savedState, neteaseApi, qqApi, artworkRepo, sharedCache)
+        withTimeout(5_000) { firstVm.uiState.first { !it.isLoading } }
+
+        // Re-entering category with a new ViewModel hits shared cache immediately without network call
+        val reopenedVm = OnlineCategoryViewModel(savedState, neteaseApi, qqApi, artworkRepo, sharedCache)
+        assertThat(reopenedVm.uiState.value.isLoading).isFalse()
+        assertThat(reopenedVm.uiState.value.playlists.map { it.title }).containsExactly("Initial Mix")
+        coVerify(exactly = 1) { neteaseApi.getTopPlaylists("华语", 30, 0) }
+
+        // Explicit pull-to-refresh fetches fresh data and updates cache
+        reopenedVm.refresh()
+        val refreshedState = withTimeout(5_000) {
+            reopenedVm.uiState.first { !it.isRefreshing && it.playlists.any { p -> p.title == "Fresh Mix" } }
+        }
+        assertThat(refreshedState.playlists.map { it.title }).containsExactly("Fresh Mix")
+        coVerify(exactly = 2) { neteaseApi.getTopPlaylists("华语", 30, 0) }
     }
 }

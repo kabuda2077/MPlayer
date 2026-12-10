@@ -7,9 +7,6 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.OneTimeWorkRequest
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
 import com.theveloper.pixelplay.data.preferences.UserPreferencesRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -65,9 +62,6 @@ class SyncManager @Inject constructor(
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var mediaStoreAutoSyncJob: Job? = null
     private val autoSyncLock = Any()
-    // In-memory only: lives in this @Singleton for the process lifetime, so no leak.
-    @Volatile
-    private var lastForegroundSyncTime = 0L
 
     // EXPONE UN FLOW<BOOLEAN> SIMPLE
     val isSyncing: Flow<Boolean> =
@@ -94,7 +88,6 @@ class SyncManager @Inject constructor(
 
     init {
         observeStorageChanges()
-        observeAppForeground()
         sharingScope.launch(Dispatchers.IO) {
             schedulePeriodicMaintenance()
         }
@@ -308,37 +301,6 @@ class SyncManager @Inject constructor(
         )
     }
 
-    private fun observeAppForeground() {
-        // ProcessLifecycleOwner is application-scoped; the observer and this @Singleton both
-        // live for the whole process, so registering once here cannot leak.
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) {
-                maybeRunForegroundCatchUpSync()
-            }
-        })
-    }
-
-    /**
-     * Fast, maintenance-free incremental sync triggered when the app returns to the
-     * foreground. Catches files MediaStore indexed while we were backgrounded (the
-     * ContentObserver is only registered in the foreground). Guarded by an in-memory
-     * cooldown so quick minimize/restore cycles don't pile up redundant work.
-     */
-    private fun maybeRunForegroundCatchUpSync() {
-        val now = System.currentTimeMillis()
-        if (now - lastForegroundSyncTime < FOREGROUND_SYNC_COOLDOWN_MS) {
-            Log.d(TAG, "Skipping foreground catch-up sync (cooldown active)")
-            return
-        }
-        lastForegroundSyncTime = now
-        Log.i(TAG, "Foreground catch-up - scheduling local incremental sync")
-        enqueueSyncWork(
-            request = SyncWorker.incrementalSyncWork(runMaintenance = false),
-            policy = ExistingWorkPolicy.KEEP,
-            notifyObserver = false
-        )
-    }
-
     private fun enqueueSyncWork(
         request: OneTimeWorkRequest,
         policy: ExistingWorkPolicy,
@@ -359,7 +321,6 @@ class SyncManager @Inject constructor(
         private const val TAG = "SyncManager"
         private const val MIN_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000L // 6 hours
         private const val MEDIASTORE_CHANGE_DEBOUNCE_MS = 1_500L
-        private const val FOREGROUND_SYNC_COOLDOWN_MS = 60_000L
 
         private val CHANGE_PHASES = setOf(
             SyncProgress.SyncPhase.IDLE,

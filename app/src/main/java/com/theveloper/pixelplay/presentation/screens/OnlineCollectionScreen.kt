@@ -85,6 +85,7 @@ import com.theveloper.pixelplay.data.model.OnlineBrowsePlatform
 import com.theveloper.pixelplay.data.model.OnlineSongMapper
 import com.theveloper.pixelplay.data.model.Song
 import com.theveloper.pixelplay.data.model.TransientOnlineSong
+import com.theveloper.pixelplay.presentation.components.ExpressiveScrollBar
 import com.theveloper.pixelplay.presentation.components.MiniPlayerHeight
 import com.theveloper.pixelplay.presentation.components.OnlineSongActionsSheet
 import com.theveloper.pixelplay.presentation.components.PlaylistBottomSheet
@@ -283,14 +284,15 @@ fun OnlineCollectionScreen(
                 else -> {
                     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    LazyColumn(
-                        state = lazyListState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            bottom = MiniPlayerHeight + navBarBottomPadding + 64.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = lazyListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                bottom = MiniPlayerHeight + navBarBottomPadding + 64.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                         // Hero Header: Full-width cover with downward gradient and scheme 3 layout
                         item(key = "hero_header") {
                             Box(
@@ -487,6 +489,18 @@ fun OnlineCollectionScreen(
                                 )
                             }
                         }
+                        }
+
+                        ExpressiveScrollBar(
+                            listState = lazyListState,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(
+                                    top = statusBarHeight + 64.dp,
+                                    bottom = MiniPlayerHeight + navBarBottomPadding + 16.dp,
+                                    end = 4.dp
+                                )
+                        )
                     }
                 }
             }

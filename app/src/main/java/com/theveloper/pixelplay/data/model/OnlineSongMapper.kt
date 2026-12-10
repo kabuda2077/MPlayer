@@ -50,6 +50,9 @@ object OnlineSongMapper {
         val trimmed = value?.trim()?.takeIf(String::isNotBlank) ?: return null
         val https = if (trimmed.startsWith("http://", ignoreCase = true)) "https://${trimmed.substring(7)}" else trimmed
         if (https.contains("music.126.net")) {
+            if (https.contains("watermark") || https.contains("imageView=")) {
+                return "${https.substringBefore('?')}?param=500y500"
+            }
             if (NETEASE_THUMBNAIL_REGEX.containsMatchIn(https)) {
                 return NETEASE_THUMBNAIL_REGEX.replace(https) { match ->
                     val width = match.groupValues[1].toIntOrNull() ?: 0
@@ -78,6 +81,9 @@ object OnlineSongMapper {
         val trimmed = value?.trim()?.takeIf(String::isNotBlank) ?: return null
         val https = if (trimmed.startsWith("http://", ignoreCase = true)) "https://${trimmed.substring(7)}" else trimmed
         if (https.contains("music.126.net")) {
+            if (https.contains("watermark") || https.contains("imageView=")) {
+                return "${https.substringBefore('?')}?param=800y800"
+            }
             if (NETEASE_THUMBNAIL_REGEX.containsMatchIn(https)) {
                 return NETEASE_THUMBNAIL_REGEX.replace(https) { match ->
                     val width = match.groupValues[1].toIntOrNull() ?: 0

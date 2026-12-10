@@ -8,6 +8,7 @@ import com.theveloper.pixelplay.data.model.RemotePlaylistReference
 import com.theveloper.pixelplay.data.network.netease.NeteaseApiService
 import com.theveloper.pixelplay.data.network.qqmusic.QqMusicApiService
 import com.theveloper.pixelplay.data.recommendation.ExploreCategoryArtworkRepository
+import com.theveloper.pixelplay.data.recommendation.OnlineCategoryCache
 import com.theveloper.pixelplay.data.recommendation.RecommendationJson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -29,6 +30,7 @@ data class OnlineCategoryUiState(
     val platform: OnlineBrowsePlatform = OnlineBrowsePlatform.NETEASE,
     val playlists: List<RemotePlaylistReference> = emptyList(),
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val canLoadMore: Boolean = true,
     val error: String? = null
@@ -39,14 +41,9 @@ class OnlineCategoryViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val neteaseApiService: NeteaseApiService,
     private val qqMusicApiService: QqMusicApiService,
-    private val artworkRepository: ExploreCategoryArtworkRepository
+    private val artworkRepository: ExploreCategoryArtworkRepository,
+    private val categoryCache: OnlineCategoryCache
 ) : ViewModel() {
-
-    private data class CachedCategoryResult(
-        val playlists: List<RemotePlaylistReference>,
-        val page: Int,
-        val canLoadMore: Boolean
-    )
 
     val title: String = savedStateHandle.get<String>("title").orEmpty().ifBlank { "探索分类" }
     val subtitle: String = savedStateHandle.get<String>("subtitle").orEmpty()
@@ -57,23 +54,38 @@ class OnlineCategoryViewModel @Inject constructor(
     }.getOrDefault(OnlineBrowsePlatform.NETEASE)
 
     private val categorySpec: ExploreCategorySpec? = findExploreCategory(categoryKey)
-    private val resultCache = mutableMapOf<OnlineBrowsePlatform, CachedCategoryResult>()
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
 
+    private val initialCached = categoryCache.get(categoryKey, initialPlatform)
+
     private val _uiState = MutableStateFlow(
-        OnlineCategoryUiState(
-            title = title,
-            subtitle = subtitle,
-            categoryKey = categoryKey,
-            platform = initialPlatform,
-            isLoading = true
-        )
+        if (initialCached != null && initialCached.playlists.isNotEmpty()) {
+            OnlineCategoryUiState(
+                title = title,
+                subtitle = subtitle,
+                categoryKey = categoryKey,
+                platform = initialPlatform,
+                playlists = initialCached.playlists,
+                isLoading = false,
+                canLoadMore = initialCached.canLoadMore
+            )
+        } else {
+            OnlineCategoryUiState(
+                title = title,
+                subtitle = subtitle,
+                categoryKey = categoryKey,
+                platform = initialPlatform,
+                isLoading = true
+            )
+        }
     )
     val uiState: StateFlow<OnlineCategoryUiState> = _uiState.asStateFlow()
 
     init {
-        loadPlaylists(initialPlatform)
+        if (initialCached == null || initialCached.playlists.isEmpty()) {
+            loadPlaylists(initialPlatform)
+        }
     }
 
     fun switchPlatform(platform: OnlineBrowsePlatform) {
@@ -82,18 +94,22 @@ class OnlineCategoryViewModel @Inject constructor(
         loadPlaylists(platform)
     }
 
+    fun refresh() {
+        loadPlaylists(_uiState.value.platform, force = true, isPullRefresh = true)
+    }
+
     fun retry() {
-        loadPlaylists(_uiState.value.platform, force = true)
+        loadPlaylists(_uiState.value.platform, force = true, isPullRefresh = false)
     }
 
     fun loadMore() {
         val current = _uiState.value
-        if (current.isLoading || current.isLoadingMore || !current.canLoadMore || current.playlists.isEmpty()) {
+        if (current.isLoading || current.isRefreshing || current.isLoadingMore || !current.canLoadMore || current.playlists.isEmpty()) {
             return
         }
         if (loadMoreJob?.isActive == true) return
 
-        val cachedPage = resultCache[current.platform]?.page ?: 1
+        val cachedPage = categoryCache.get(categoryKey, current.platform)?.page ?: 1
         val nextPage = cachedPage + 1
 
         loadMoreJob = viewModelScope.launch {
@@ -119,7 +135,13 @@ class OnlineCategoryViewModel @Inject constructor(
                 val deduplicated = incoming.filterNot { it.remoteId in existingIds }
                 val merged = latest.playlists + deduplicated
                 val hasMore = incoming.size >= PAGE_SIZE && deduplicated.isNotEmpty()
-                resultCache[current.platform] = CachedCategoryResult(merged, nextPage, hasMore)
+                categoryCache.put(
+                    categoryKey = categoryKey,
+                    platform = current.platform,
+                    playlists = merged,
+                    page = nextPage,
+                    canLoadMore = hasMore
+                )
                 _uiState.update {
                     it.copy(
                         playlists = merged,
@@ -138,19 +160,21 @@ class OnlineCategoryViewModel @Inject constructor(
 
     private fun loadPlaylists(
         platform: OnlineBrowsePlatform,
-        force: Boolean = false
+        force: Boolean = false,
+        isPullRefresh: Boolean = false
     ) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
 
         if (!force) {
-            val cached = resultCache[platform]
+            val cached = categoryCache.get(categoryKey, platform)
             if (cached != null && cached.playlists.isNotEmpty()) {
                 _uiState.update {
                     it.copy(
                         platform = platform,
                         playlists = cached.playlists,
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMore = false,
                         canLoadMore = cached.canLoadMore,
                         error = null
@@ -163,7 +187,8 @@ class OnlineCategoryViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 platform = platform,
-                isLoading = true,
+                isLoading = !isPullRefresh,
+                isRefreshing = isPullRefresh,
                 isLoadingMore = false,
                 canLoadMore = true,
                 error = null
@@ -185,7 +210,13 @@ class OnlineCategoryViewModel @Inject constructor(
                     }
                 }
                 val hasMore = playlists.size >= PAGE_SIZE
-                resultCache[platform] = CachedCategoryResult(playlists, page = 1, canLoadMore = hasMore)
+                categoryCache.put(
+                    categoryKey = categoryKey,
+                    platform = platform,
+                    playlists = playlists,
+                    page = 1,
+                    canLoadMore = hasMore
+                )
                 val coverUrls = playlists.mapNotNull { it.artworkUri }
                 if (coverUrls.isNotEmpty()) {
                     artworkRepository.seedArtwork(platform, categoryKey, coverUrls)
@@ -195,6 +226,7 @@ class OnlineCategoryViewModel @Inject constructor(
                         platform = platform,
                         playlists = playlists,
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMore = false,
                         canLoadMore = hasMore,
                         error = null
@@ -208,8 +240,9 @@ class OnlineCategoryViewModel @Inject constructor(
                     it.copy(
                         platform = platform,
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMore = false,
-                        error = e.message ?: "加载歌单失败，请重试"
+                        error = if (it.playlists.isEmpty()) e.message ?: "加载歌单失败，请重试" else null
                     )
                 }
             }

@@ -348,6 +348,7 @@ fun LibraryScreen(
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var isPlaylistsGridView by rememberSaveable { mutableStateOf(true) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val savedTabTitles by playerViewModel.libraryTabsFlow.collectAsStateWithLifecycle()
     val selectedStorageFilter by remember(playerViewModel) {
@@ -1232,6 +1233,39 @@ fun LibraryScreen(
                                         }
                                     }
                                     }
+                                    isPlaylistsTab -> {
+                                        {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                ToggleSegmentButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    active = isPlaylistsGridView,
+                                                    activeColor = MaterialTheme.colorScheme.primary,
+                                                    inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    activeCornerRadius = 32.dp,
+                                                    onClick = { isPlaylistsGridView = true },
+                                                    text = stringResource(R.string.library_view_mode_grid),
+                                                    imageVector = Icons.Rounded.ViewModule
+                                                )
+                                                ToggleSegmentButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    active = !isPlaylistsGridView,
+                                                    activeColor = MaterialTheme.colorScheme.primary,
+                                                    inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    activeCornerRadius = 32.dp,
+                                                    onClick = { isPlaylistsGridView = false },
+                                                    text = stringResource(R.string.library_view_mode_list),
+                                                    imageVector = Icons.AutoMirrored.Rounded.ViewList
+                                                )
+                                            }
+                                        }
+                                    }
                                     else -> null
                                 },
                                 sourceToggleContent = if (isFoldersTab && ENABLE_FOLDERS_SOURCE_TOGGLE) {
@@ -1427,6 +1461,7 @@ fun LibraryScreen(
                                             bottomBarHeight = bottomBarHeightDp,
                                             isRefreshing = isRefreshing,
                                             onRefresh = onRefresh,
+                                            isGridView = isPlaylistsGridView,
                                             // Playlist multi-selection
                                             isSelectionMode = isPlaylistSelectionMode,
                                             selectedPlaylistIds = selectedPlaylistIds,
@@ -2723,7 +2758,8 @@ private fun LibraryTabId.isVisibleForLibrary(
     selectedStorageFilter: StorageFilter
 ): Boolean {
     return when (this) {
-        LibraryTabId.FOLDERS -> selectedStorageFilter == StorageFilter.OFFLINE
+        LibraryTabId.ALBUMS,
+        LibraryTabId.FOLDERS -> false
         else -> true
     }
 }
@@ -3003,25 +3039,11 @@ fun LibraryFoldersTab(
                 }
 
                 else -> {
-                    val foldersPullToRefreshState = rememberPullToRefreshState()
-                    PullToRefreshBox(
-                        isRefreshing = isRefreshing,
-                        onRefresh = onRefresh,
-                        state = foldersPullToRefreshState,
-                        modifier = Modifier.fillMaxSize(),
-                        indicator = {
-                            PullToRefreshDefaults.LoadingIndicator(
-                                state = foldersPullToRefreshState,
-                                isRefreshing = isRefreshing,
-                                modifier = Modifier.align(Alignment.TopCenter)
-                            )
-                        }
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            val showScrollbar = LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        val showScrollbar = LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward)
                             LazyColumn(
                                 modifier = Modifier
-                                    .padding(start = 12.dp, end = if (showScrollbar) 22.dp else 12.dp)
+                                    .padding(start = 12.dp, end = 12.dp)
                                     .fillMaxSize()
                                     .clip(
                                         RoundedCornerShape(
@@ -3086,7 +3108,6 @@ fun LibraryFoldersTab(
                                     .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
                                 listState = listState
                             )
-                        }
                     }
                 }
             }

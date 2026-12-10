@@ -1000,19 +1000,19 @@ class PlayerViewModel @Inject constructor(
                 try {
                     Json.decodeFromString<List<String>>(orderJson)
                 } catch (e: Exception) {
-                    listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
+                    DEFAULT_LIBRARY_TABS_ORDER
                 }
             } else {
-                listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
+                DEFAULT_LIBRARY_TABS_ORDER
             }
             sanitizeLibraryTabsOrder(decoded)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED"))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DEFAULT_LIBRARY_TABS_ORDER)
 
     private val _loadedTabs = MutableStateFlow(emptySet<String>())
     private var lastBlockedDirectories: Set<String>? = null
 
-    private val _currentLibraryTabId = MutableStateFlow(LibraryTabId.SONGS)
+    private val _currentLibraryTabId = MutableStateFlow(LibraryTabId.PLAYLISTS)
     val currentLibraryTabId: StateFlow<LibraryTabId> = _currentLibraryTabId.asStateFlow()
 
     private val _isSortingSheetVisible = MutableStateFlow(false)
@@ -2668,7 +2668,7 @@ class PlayerViewModel @Inject constructor(
     private fun sanitizeLibraryTabsOrder(tabs: List<String>): List<String> {
         val ordered = LinkedHashSet<String>()
         tabs.mapNotNull { it.toLibraryTabIdOrNull()?.storageKey }.forEach(ordered::add)
-        LibraryTabId.entries.map { it.storageKey }.forEach(ordered::add)
+        DEFAULT_LIBRARY_TABS_ORDER.forEach(ordered::add)
         return ordered.toList()
     }
 
@@ -2935,3 +2935,12 @@ internal fun Song.improvesLyricsLookupComparedTo(previousSong: Song): Boolean {
     return (previousSong.path.isBlank() && path.isNotBlank()) ||
         (previousSong.contentUriString.isBlank() && contentUriString.isNotBlank())
 }
+
+private val DEFAULT_LIBRARY_TABS_ORDER = listOf(
+    "PLAYLISTS",
+    "LIKED",
+    "ARTIST",
+    "SONGS",
+    "ALBUMS",
+    "FOLDERS"
+)

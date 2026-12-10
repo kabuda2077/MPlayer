@@ -431,14 +431,15 @@ fun PlaylistDetailScreen(
                     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            bottom = MiniPlayerHeight + navBarBottomPadding + 80.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                bottom = MiniPlayerHeight + navBarBottomPadding + 80.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                         // Hero Header: Full-width cover with downward gradient and scheme 3 layout
                         item(key = "hero_header") {
                             Box(
@@ -800,6 +801,18 @@ fun PlaylistDetailScreen(
                                 }
                             }
                         }
+                        }
+
+                        ExpressiveScrollBar(
+                            listState = listState,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(
+                                    top = statusBarHeight + 64.dp,
+                                    bottom = MiniPlayerHeight + navBarBottomPadding + 16.dp,
+                                    end = 4.dp
+                                )
+                        )
                     }
                 }
             }
